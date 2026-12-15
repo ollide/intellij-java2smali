@@ -1,9 +1,7 @@
 intellij-java2smali
 ===================
 
-[![Travis Build Status](https://travis-ci.org/ollide/intellij-java2smali.svg?branch=develop)](https://travis-ci.org/ollide/intellij-java2smali)
-[![AppVeyor Build status](https://ci.appveyor.com/api/projects/status/htqnq07bveqh8elv/branch/develop?svg=true)](https://ci.appveyor.com/project/ollide/intellij-java2smali)
-[![Quality Gate status](https://sonarcloud.io/api/project_badges/measure?project=org.ollide%3Aintellij-java2smali&metric=alert_status)](https://sonarcloud.io/dashboard?id=org.ollide%3Aintellij-java2smali)
+[![Build](https://github.com/ollide/intellij-java2smali/actions/workflows/build.yml/badge.svg?branch=develop)](https://github.com/ollide/intellij-java2smali/actions/workflows/build.yml)
 
 Simple plugin for IntelliJ IDEA &amp; Android Studio to easily compile Java & Kotlin files to smali.
 
@@ -24,7 +22,7 @@ java2smali is available at [JetBrains Plugin Repository](https://plugins.jetbrai
 
 ### Build From Source
 
-This plugin uses JetBrains [gradle-intellij-plugin](https://github.com/JetBrains/gradle-intellij-plugin) and can easily build from source.
+This plugin uses the [IntelliJ Platform Gradle Plugin](https://github.com/JetBrains/intellij-platform-gradle-plugin) and can easily be built from source. A JDK 21 (or newer) is required.
 
 Clone the repository:
 
@@ -35,7 +33,9 @@ Build the plugin with Gradle:
 
     ./gradlew buildPlugin
 
-The plugin can be found in `/build/distributions/java2smali-$VERSION.zip`.
+The plugin can be found in `build/distributions/java2smali-$VERSION.zip`.
+
+To try it in a sandboxed IDE, run `./gradlew runIde`.
 
 ## Troubleshooting ##
 

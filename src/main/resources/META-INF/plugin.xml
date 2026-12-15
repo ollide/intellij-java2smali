@@ -51,17 +51,8 @@
       ]]>
   </change-notes>
 
-  <!-- please see http://confluence.jetbrains.net/display/IDEADEV/Build+Number+Ranges for description -->
-  <idea-version since-build="191"/> <!-- IDEA 2019.1 -->
+  <idea-version since-build="243"/>
   <depends>com.intellij.modules.java</depends>
-
-  <application-components>
-    <!-- Add your application components here -->
-  </application-components>
-
-  <project-components>
-    <!-- Add your project components here -->
-  </project-components>
 
   <actions>
       <action id="generateSmaliCode" class="org.ollide.java2smali.GenerateAction" text="Compile to Smali"

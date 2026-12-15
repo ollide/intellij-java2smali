@@ -37,10 +37,9 @@ class DexCompiler(private val vFile: VirtualFile, private val project: Project, 
         val projectTaskManager = ProjectTaskManager.getInstance(project)
         val buildTask = projectTaskManager.createModulesBuildTask(module, true, true, true)
 
-        val supportProjectTaskManager = SupportProjectTaskManager(projectTaskManager)
-        supportProjectTaskManager.run(buildTask).onSuccess {
-            if (it.hasErrors()) {
-                LOG.warn("Module build failed, aborting dex/smali build.")
+        projectTaskManager.run(buildTask).onSuccess {
+            if (it.hasErrors() || it.isAborted) {
+                LOG.warn("Module build failed or was aborted, skipping dex/smali build.")
             } else {
                 callback()
             }

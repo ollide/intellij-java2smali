@@ -1,70 +1,53 @@
-buildscript {
-    repositories {
-        jcenter()
-    }
-
-    dependencies {
-        classpath 'com.github.ben-manes:gradle-versions-plugin:0.28.0'
-    }
-}
-
 plugins {
-    id 'org.jetbrains.intellij' version '0.4.18'
-    id 'org.jetbrains.kotlin.jvm' version '1.3.71'
-    id 'org.sonarqube' version '2.8'
+    id 'java'
+    id 'org.jetbrains.kotlin.jvm' version '2.2.21'
+    id 'org.jetbrains.intellij.platform'
 }
 
-apply plugin: 'com.github.ben-manes.versions'
-apply plugin: 'org.jetbrains.intellij'
-apply plugin: 'java'
-apply plugin: 'kotlin'
-
-repositories {
-    jcenter()
-}
+group = 'org.ollide'
+version = '2.1.0-SNAPSHOT'
 
 dependencies {
-    compile fileTree(dir: 'lib', include: '*.jar')
+    implementation fileTree(dir: 'lib', include: '*.jar')
+    implementation 'org.smali:baksmali:2.5.2'
 
-    compile 'org.jetbrains.kotlin:kotlin-stdlib-jdk8'
-
-    compile 'org.smali:baksmali:2.5.2'
-}
-
-intellij {
-    version = 'IC-2020.1'
-
-    downloadSources false
-    updateSinceUntilBuild false
-
-    pluginName 'java2smali'
-
-    sandboxDirectory = project.rootDir.canonicalPath + '/.sandbox'
-
-    publishPlugin {
-        token = System.getenv("ORG_GRADLE_PROJECT_intellijPublishToken")
-    }
-
-    plugins = ['java']
-}
-
-tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).all {
-    kotlinOptions {
-        jvmTarget = '1.8'
-        apiVersion = '1.2'
-        languageVersion = '1.2'
+    intellijPlatform {
+        intellijIdeaCommunity '2024.3.7.1'
+        bundledPlugin 'com.intellij.java'
     }
 }
 
-sonarqube {
-    properties {
-        property "sonar.projectName", "intellij-java2smali"
-        property "sonar.projectKey", "org.ollide:intellij-java2smali"
-        property "sonar.sources", "src"
-        property "sonar.host.url", "https://sonarcloud.io"
-        property "sonar.organization", "ollide-github"
-        property "sonar.login", SONAR_TOKEN
+kotlin {
+    jvmToolchain(21)
+    compilerOptions {
+        apiVersion = org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_0
+        languageVersion = org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_0
     }
 }
 
-version = '2.1.0-SNAPSHOT'
+intellijPlatform {
+    pluginConfiguration {
+        name = 'java2smali'
+        version = project.version
+        ideaVersion {
+            sinceBuild = '243'
+            untilBuild = provider { null }
+        }
+    }
+
+    pluginVerification {
+        // TODO: add OVERRIDE_ONLY_API_USAGES once DexCompiler no longer calls OrderEnumerationHandler
+        failureLevel = [
+                org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask.FailureLevel.COMPATIBILITY_PROBLEMS,
+                org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask.FailureLevel.INVALID_PLUGIN,
+        ]
+        ides {
+            create 'IC', '2024.3.7.1'
+            create 'IU', '2026.2.6'
+        }
+    }
+
+    publishing {
+        token = providers.environmentVariable('ORG_GRADLE_PROJECT_intellijPublishToken')
+    }
+}
