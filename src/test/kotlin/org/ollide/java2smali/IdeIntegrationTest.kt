@@ -1,6 +1,11 @@
 package org.ollide.java2smali
 
 import com.intellij.codeInsight.folding.CodeFoldingManager
+import com.intellij.lang.documentation.ide.IdeDocumentationTargetProvider
+import com.intellij.ide.structureView.TreeBasedStructureViewBuilder
+import com.intellij.ide.util.treeView.smartTree.TreeElement
+import com.intellij.lang.LanguageStructureViewBuilder
+import com.intellij.openapi.actionSystem.IdeActions
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.LogicalPosition
@@ -10,7 +15,12 @@ import com.intellij.openapi.fileTypes.FileTypeManager
 import com.intellij.openapi.fileTypes.UnknownFileType
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.openapi.util.Disposer
+import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassOwner
+import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiField
+import com.intellij.psi.PsiMethod
 import com.intellij.testFramework.PsiTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import java.awt.Font
@@ -138,6 +148,89 @@ class IdeIntegrationTest : BasePlatformTestCase() {
         assertTrue(SmaliTokenType.DIRECTIVE.color in tokens.textAttributesKeys)
         // .smali files in general are left to other plugins
         assertTrue(FileTypeManager.getInstance().getFileTypeByFileName("Foo.smali") is UnknownFileType)
+    }
+
+    fun `test hover shows the explanation`() {
+        val source = myFixture.configureByText("Foo.java", "class Foo {}").virtualFile
+        myFixture.openFileInEditor(SmaliVirtualFile(source, "class Foo {}", listOf(SmaliClass("Foo", ".class LFoo;\n.method a()V\n    return-void\n.end method"))))
+        val offset = myFixture.editor.document.text.indexOf("return-void") + 2
+
+        val targets = IdeDocumentationTargetProvider.getInstance(project).documentationTargets(myFixture.editor, myFixture.file, offset)
+        // the text itself is tested in SmaliDocsTest, the documentation result has no getter for it
+        assertEquals("return-void", targets.single().computePresentation().presentableText)
+        assertNotNull(targets.single().computeDocumentation())
+    }
+
+    fun `test navigation to the project and within the smali code`() {
+        myFixture.addFileToProject("com/example/Other.java", "package com.example; public class Other { int count; void run(int i) {} void run(String s, int i) {} }")
+        val source = myFixture.configureByText("Foo.java", "package com.example; class Foo { void greet() {} }").virtualFile
+        val smali = """
+            .class Lcom/example/Foo;
+            .source "Foo.java"
+
+            .method greet()V
+                .registers 2
+                if-eqz p0, :cond_0
+                iget v0, p1, Lcom/example/Other;->count:I
+                invoke-virtual {p1, v0}, Lcom/example/Other;->run(Ljava/lang/String;I)V
+                :cond_0
+                return-void
+            .end method
+        """.trimIndent()
+        myFixture.openFileInEditor(SmaliVirtualFile(source, "package com.example; class Foo { void greet() {} }", listOf(SmaliClass("Foo", smali))))
+        val text = myFixture.editor.document.text
+
+        fun targets(token: String, occurrence: Int = 0): List<PsiElement> {
+            var offset = -1
+            repeat(occurrence + 1) { offset = text.indexOf(token, offset + 1) }
+            return SmaliGotoDeclarationHandler().getGotoDeclarationTargets(null, offset + 1, myFixture.editor)?.toList() ?: emptyList()
+        }
+
+        val run = targets("run").single() as PsiMethod
+        assertEquals("run(String s, int i)", run.name + run.parameterList.text)
+        assertEquals("count", (targets("count").single() as PsiField).name)
+        assertEquals("Other", (targets("Lcom/example/Other;").single() as PsiClass).name)
+        assertEquals("greet", (targets("greet").single() as PsiMethod).name)
+
+        myFixture.editor.caretModel.moveToOffset(text.indexOf(":cond_0") + 1)
+        myFixture.performEditorAction(IdeActions.ACTION_GOTO_DECLARATION)
+        assertEquals(text.indexOf(":cond_0", text.indexOf(":cond_0") + 1), myFixture.editor.caretModel.offset)
+
+        // the IDE knows the range of the token, e.g. to underline it on Ctrl/Cmd+hover
+        assertEquals("count", myFixture.file.findElementAt(text.indexOf("count") + 1)!!.text)
+    }
+
+    fun `test register occurrences are highlighted`() {
+        val source = myFixture.configureByText("Foo.java", "class Foo {}").virtualFile
+        val smali = ".class LFoo;\n.method static a(I)V\n    .registers 2\n    move v0, p0\n    return v1\n.end method"
+        myFixture.openFileInEditor(SmaliVirtualFile(source, "class Foo {}", listOf(SmaliClass("Foo", smali))))
+        myFixture.editor.caretModel.moveToOffset(myFixture.editor.document.text.indexOf("p0") + 1)
+
+        val highlighted = myFixture.editor.markupModel.allHighlighters
+                .filter { it.textAttributesKey == EditorColors.SEARCH_RESULT_ATTRIBUTES }
+                .map { myFixture.editor.document.getText(it.textRange) }
+        assertEquals(listOf("p0", "v1"), highlighted.sorted())
+    }
+
+    fun `test structure view`() {
+        val source = myFixture.configureByText("Foo.java", "class Foo {}").virtualFile
+        val main = ".class LFoo;\n.field private count:I\n.method public greet(Ljava/lang/String;[I)Ljava/util/List;\n    return-void\n.end method"
+        val helper = ".class LFoo\$0;\n.source \"D8\$\$SyntheticClass\""
+        val smali = SmaliVirtualFile(source, "class Foo {}", listOf(SmaliClass("Foo", main), SmaliClass("Foo\$0", helper)))
+        myFixture.openFileInEditor(smali)
+
+        val builder = LanguageStructureViewBuilder.getInstance().getStructureViewBuilder(myFixture.file) as TreeBasedStructureViewBuilder
+        val model = builder.createStructureViewModel(myFixture.editor)
+        fun TreeElement.texts(): List<String> = children.map { child ->
+            val presentation = child.presentation
+            presentation.presentableText + (presentation.locationString?.let { " ($it)" } ?: "") +
+                    child.texts().let { if (it.isEmpty()) "" else " $it" }
+        }
+        assertEquals(listOf("Foo [count: int, greet(String, int[]): List]", "Foo\$0 (generated by D8)"), model.root.texts())
+
+        myFixture.editor.caretModel.moveToOffset(myFixture.editor.document.text.indexOf("return-void"))
+        assertEquals("greet(String, int[]): List", (model.currentEditorElement as TreeElement).presentation.presentableText)
+        Disposer.dispose(model)
     }
 
     fun `test single class has no header`() {

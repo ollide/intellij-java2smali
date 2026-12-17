@@ -21,11 +21,15 @@ class SmaliModel(classes: List<SmaliClass>, private val sourceName: String, priv
     /** Smali code which belongs to a source line, in the order of the smali code. */
     val lineBlocks: List<LineBlock>
 
+    /** All classes with their methods and fields, also if there is only a single class. */
+    val classes: List<ClassInfo>
+
     init {
         val builder = StringBuilder()
         val sections = mutableListOf<Section>()
         val metadata = mutableListOf<TextRange>()
         val lineBlocks = mutableListOf<LineBlock>()
+        val classInfos = mutableListOf<ClassInfo>()
         var line = 0
 
         classes.forEachIndexed { index, smaliClass ->
@@ -51,6 +55,8 @@ class SmaliModel(classes: List<SmaliClass>, private val sourceName: String, priv
 
             metadata += parser.metadata
             lineBlocks += parser.lineBlocks
+            classInfos += ClassInfo(smaliClass.name, parser.descriptor, if (classes.size > 1) start else 0,
+                    parser.declaration, builder.length, isHelper, parser.members)
             if (classes.size > 1) {
                 val nameStart = start + HEADER_PREFIX.length
                 sections += Section(start, TextRange.from(nameStart, smaliClass.name.length), headerEnd, builder.length, isHelper)
@@ -60,7 +66,14 @@ class SmaliModel(classes: List<SmaliClass>, private val sourceName: String, priv
         this.sections = sections
         this.metadata = metadata
         this.lineBlocks = lineBlocks
+        this.classes = classInfos
     }
+
+    fun findClass(descriptor: String): ClassInfo? = classes.firstOrNull { it.descriptor == descriptor }
+
+    fun classAt(offset: Int): ClassInfo? = classes.firstOrNull { offset in it.start..it.end }
+
+    fun memberAt(offset: Int): Member? = classAt(offset)?.members?.firstOrNull { offset in it.start..it.end }
 
     fun getBlocks(sourceLine: Int): List<LineBlock> = lineBlocks.filter { it.sourceLine == sourceLine }
 
@@ -71,11 +84,29 @@ class SmaliModel(classes: List<SmaliClass>, private val sourceName: String, priv
 
     data class LineBlock(val sourceLine: Int, val smaliLines: IntRange)
 
+    /**
+     * @param descriptor e.g. `Lcom/example/Foo;`
+     * @param declaration offset of the `.class` line
+     */
+    class ClassInfo(val name: String, val descriptor: String, val start: Int, val declaration: Int, val end: Int,
+                    val isHelper: Boolean, val members: List<Member>)
+
+    /** @param descriptor of a method e.g. `(I)V`, of a field its type */
+    class Member(val kind: MemberKind, val name: String, val descriptor: String, val start: Int, val end: Int)
+
+    enum class MemberKind { METHOD, FIELD }
+
     private inner class ClassParser(private var offset: Int, var line: Int) {
         val metadata = mutableListOf<TextRange>()
         val lineBlocks = mutableListOf<LineBlock>()
+        val members = mutableListOf<Member>()
+        var descriptor = ""
+        var declaration = offset
 
         private var isFromSource = false
+        private var methodStart = -1
+        private var methodName = ""
+        private var methodDescriptor = ""
         private var metadataStart = -1
         private var blockSourceLine = -1
         private var blockStart = 0
@@ -84,6 +115,20 @@ class SmaliModel(classes: List<SmaliClass>, private val sourceName: String, priv
         fun addLine(text: String) {
             val code = text.trim()
             when {
+                code.startsWith(".class ") -> {
+                    descriptor = code.substringAfterLast(' ')
+                    declaration = offset
+                }
+                code.startsWith(".method ") -> {
+                    val signature = code.substringAfterLast(' ')
+                    methodName = signature.substringBefore('(')
+                    methodDescriptor = signature.substring(methodName.length)
+                    methodStart = offset
+                }
+                code.startsWith(".field ") -> {
+                    val declaration = code.substringBefore(" = ").substringAfterLast(' ')
+                    members += Member(MemberKind.FIELD, declaration.substringBefore(':'), declaration.substringAfter(':'), offset, offset + text.length)
+                }
                 code.startsWith(".source ") -> isFromSource = code == ".source \"$sourceName\""
                 code == KOTLIN_METADATA -> metadataStart = offset
                 code == ".end annotation" && metadataStart >= 0 -> {
@@ -98,7 +143,11 @@ class SmaliModel(classes: List<SmaliClass>, private val sourceName: String, priv
                         blockStart = line
                     }
                 }
-                code == ".end method" -> finishBlock()
+                code == ".end method" -> {
+                    finishBlock()
+                    if (methodStart >= 0) members += Member(MemberKind.METHOD, methodName, methodDescriptor, methodStart, offset + text.length)
+                    methodStart = -1
+                }
             }
             if (code.isNotEmpty()) blockEnd = line
             offset += text.length + 1

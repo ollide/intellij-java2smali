@@ -13,7 +13,9 @@ Have you ever compiled and packaged a dummy Android application just to grab som
 2. click 'Build' and 'Compile to smali'
 3. wait while IDEA's indicating the compilation process
 4. the smali code of all classes in the file is opened in a read-only editor next to the source, moving the caret highlights the matching code on the other side
-5. optional: click 'Save to directory…' to save it, one `.smali` file per class
+5. hover over instructions, registers or types to see what they mean
+6. Ctrl/Cmd+click on classes, methods, fields or labels to jump to them, open the structure view for an overview
+7. optional: click 'Save to directory…' to save it, one `.smali` file per class
 
 <img src="img/plugin_usage2.gif" alt="java2smali usage gif" width="555">
 

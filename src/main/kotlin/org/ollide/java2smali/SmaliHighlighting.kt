@@ -59,7 +59,12 @@ class SmaliTokenType private constructor(name: String, val color: TextAttributes
     }
 }
 
-/** Lexer for highlighting. It is stateless, as no smali token spans multiple lines. */
+/** A token of the smali code, with the range of its line. */
+class SmaliToken(val type: IElementType, val start: Int, val end: Int, val lineStart: Int, val lineEnd: Int) {
+    fun text(text: CharSequence): String = text.substring(start, end)
+}
+
+/** Lexer for highlighting and for the PSI. It is stateless, as no smali token spans multiple lines. */
 class SmaliLexer : LexerBase() {
     private var buffer: CharSequence = ""
     private var endOffset = 0
@@ -144,8 +149,32 @@ class SmaliLexer : LexerBase() {
         return i < endOffset && buffer[i] == '='
     }
 
-    private companion object {
-        const val DESCRIPTOR = """\[*(?:[ZBCSIFJDV]|L[^;\s()":,]+;)"""
+    companion object {
+        /** The token which contains [offset]. */
+        fun tokenAt(text: CharSequence, offset: Int): SmaliToken? {
+            if (offset !in text.indices) return null
+            val lineStart = if (offset == 0) 0 else text.lastIndexOf('\n', offset - 1) + 1
+            val lineEnd = text.indexOf('\n', offset).let { if (it < 0) text.length else it }
+            return tokens(text, lineStart, lineEnd).firstOrNull { offset < it.end }
+        }
+
+        /** The tokens from [start], which must be the start of a line, until [end]. */
+        fun tokens(text: CharSequence, start: Int, end: Int): Sequence<SmaliToken> = sequence {
+            val lexer = SmaliLexer()
+            lexer.start(text, start, end, 0)
+            var lineStart = start
+            while (lexer.tokenType != null) {
+                val tokenStart = lexer.tokenStart
+                val lineEnd = text.indexOf('\n', tokenStart).let { if (it < 0 || it > end) end else it }
+                yield(SmaliToken(lexer.tokenType!!, tokenStart, lexer.tokenEnd, lineStart, lineEnd))
+                // whitespace tokens may contain line breaks
+                val newline = text.lastIndexOf('\n', lexer.tokenEnd - 1)
+                if (newline >= tokenStart) lineStart = newline + 1
+                lexer.advance()
+            }
+        }
+
+        private const val DESCRIPTOR = """\[*(?:[ZBCSIFJDV]|L[^;\s()":,]+;)"""
 
         /** The first match wins. Words are classified by their context. */
         val PATTERNS: List<Pair<Pattern, IElementType?>> = listOf(

@@ -40,6 +40,7 @@ class SmaliEditorDecorator : EditorFactoryListener {
             }
         }
         SmaliSourceSync.install(editor, file)
+        SmaliOccurrenceHighlighter.install(editor, file)
     }
 
     private companion object {

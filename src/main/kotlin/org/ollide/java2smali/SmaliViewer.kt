@@ -1,7 +1,10 @@
 package org.ollide.java2smali
 
+import com.intellij.codeInsight.actions.ReaderModeMatcher
+import com.intellij.codeInsight.actions.ReaderModeProvider
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.application.WriteAction
+import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.fileEditor.FileDocumentManager
@@ -120,6 +123,12 @@ object SmaliViewer {
 }
 
 /** Adds a banner to the smali editor which allows saving the code. */
+/** Generated code can't be edited, so the IDE's reader mode (and its label in the editor) only gets in the way. */
+class SmaliReaderModeMatcher : ReaderModeMatcher {
+    override fun matches(project: Project, file: VirtualFile, editor: Editor?, mode: ReaderModeProvider.ReaderMode): Boolean? =
+            if (file is SmaliVirtualFile) false else null
+}
+
 class SmaliNotificationProvider : EditorNotificationProvider, DumbAware {
 
     override fun collectNotificationData(project: Project, file: VirtualFile): Function<in FileEditor, out JComponent?>? {
