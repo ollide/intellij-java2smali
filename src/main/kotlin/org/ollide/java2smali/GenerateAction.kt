@@ -14,9 +14,7 @@ class GenerateAction : AnAction() {
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
         val file = getVirtualFile(e) ?: return
-        val module = ProjectRootManager.getInstance(project).fileIndex.getModuleForFile(file) ?: return
-
-        SmaliGenerator(project, module, file).run()
+        SmaliGenerator.generate(project, file)
     }
 
     override fun update(e: AnActionEvent) {

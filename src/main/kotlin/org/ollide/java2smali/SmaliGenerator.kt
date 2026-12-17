@@ -4,10 +4,12 @@ import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.diagnostic.Logger
+import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.module.Module
 import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.progress.Task
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.roots.ProjectRootManager
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiClassOwner
 import com.intellij.psi.PsiManager
@@ -19,13 +21,18 @@ import java.util.concurrent.Callable
 class SmaliGenerationException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /** Builds the module of a source file, converts the file's classes to smali and shows the result. */
-class SmaliGenerator(private val project: Project, private val module: Module, private val sourceFile: VirtualFile) {
+class SmaliGenerator private constructor(
+        private val project: Project,
+        private val module: Module,
+        private val sourceFile: VirtualFile,
+        private val sourceText: String,
+) {
 
     /**
      * Project structures and builds vary a lot (Android, Gradle, Maven, plain IDEA modules),
      * so instead of compiling the single file, we trigger a general build of its module.
      */
-    fun run() {
+    private fun run() {
         val taskManager = ProjectTaskManager.getInstance(project)
         val buildTask = taskManager.createModulesBuildTask(module, true, true, true)
 
@@ -48,7 +55,8 @@ class SmaliGenerator(private val project: Project, private val module: Module, p
                 smaliClasses = convert(indicator)
             }
 
-            override fun onSuccess() = SmaliViewer.open(this@SmaliGenerator.project, sourceFile, smaliClasses)
+            override fun onSuccess() = 
+                    SmaliViewer.open(this@SmaliGenerator.project, SmaliVirtualFile(sourceFile, sourceText, smaliClasses))
 
             override fun onThrowable(error: Throwable) {
                 if (error is SmaliGenerationException) {
@@ -102,10 +110,19 @@ class SmaliGenerator(private val project: Project, private val module: Module, p
             val classpath: List<Path>,
     )
 
-    private companion object {
-        val LOG = Logger.getInstance(SmaliGenerator::class.java)
+    companion object {
+        /** Does nothing if [sourceFile] doesn't belong to a module. Must be called on the UI thread. */
+        fun generate(project: Project, sourceFile: VirtualFile) {
+            val module = ProjectRootManager.getInstance(project).fileIndex.getModuleForFile(sourceFile) ?: return
+            val document = FileDocumentManager.getInstance().getDocument(sourceFile) ?: return
+            // the build saves the file as well, which may change its text, e.g. strip trailing spaces
+            FileDocumentManager.getInstance().saveDocument(document)
+            SmaliGenerator(project, module, sourceFile, document.text).run()
+        }
+
+        private val LOG = Logger.getInstance(SmaliGenerator::class.java)
 
         /** Declared in plugin.xml */
-        const val NOTIFICATION_GROUP = "java2smali"
+        private const val NOTIFICATION_GROUP = "java2smali"
     }
 }

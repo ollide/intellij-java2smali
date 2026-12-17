@@ -12,6 +12,7 @@
       <b>version 2.1.0</b><br>
       The smali code is now shown in a read-only editor tab with syntax highlighting instead of being written next to the source file.
       Use 'Save to directory…' in the editor to save it<br>
+      The smali code is opened next to the source, moving the caret highlights the matching code on the other side<br>
       Support for Kotlin files with top-level functions, files with several classes and @file:JvmName<br>
       Replaced dx with D8 to support current Java versions<br>
       Failures are now shown as notifications, the conversion no longer blocks the IDE<br>

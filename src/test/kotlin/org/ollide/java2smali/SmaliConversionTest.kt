@@ -62,6 +62,16 @@ class SmaliConversionTest {
     }
 
     @Test
+    fun `smali is mapped to the lines of the source`() {
+        val source = Path.of("src/test/java/samples/HelloJava.java").toFile().readLines()
+        val model = SmaliModel(convert("samples.HelloJava"), "HelloJava.java", source.size)
+
+        val code = model.getBlocks(source.indexOfFirst { "return ++count" in it })
+                .flatMap { model.text.lines().slice(it.smaliLines) }
+        assertTrue(code.any { "iput" in it && "->count:I" in it })
+    }
+
+    @Test
     fun `several classes of one file`() {
         val names = convert("samples.HelloRecord", "samples.HelloJavaOther").map { it.name }
 

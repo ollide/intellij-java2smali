@@ -12,7 +12,7 @@ Have you ever compiled and packaged a dummy Android application just to grab som
 1. create or open a Java or Kotlin source file with your desired functionality
 2. click 'Build' and 'Compile to smali'
 3. wait while IDEA's indicating the compilation process
-4. the smali code of all classes in the file is opened in a read-only editor tab
+4. the smali code of all classes in the file is opened in a read-only editor next to the source, moving the caret highlights the matching code on the other side
 5. optional: click 'Save to directory…' to save it, one `.smali` file per class
 
 <img src="img/plugin_usage2.gif" alt="java2smali usage gif" width="555">
