@@ -1,0 +1,71 @@
+package org.ollide.java2smali
+
+import com.intellij.openapi.module.Module
+import com.intellij.openapi.roots.OrderEnumerator
+import com.intellij.openapi.roots.OrderRootsEnumerator
+import com.intellij.openapi.roots.ProjectRootManager
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.openapi.vfs.VirtualFileManager
+import com.intellij.psi.PsiClassOwner
+import com.intellij.psi.util.ClassUtil
+import com.intellij.util.io.URLUtil
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.name
+
+/** Finds the .class files which belong to a source file. */
+object CompiledClassFinder {
+
+    /**
+     * Returns the binary names of all top-level classes [file] is compiled to. This includes the classes Kotlin
+     * generates for top-level functions and properties, e.g. `MainKt`. Requires a read action.
+     */
+    fun getClassNames(file: PsiClassOwner): List<String> =
+            file.classes.mapNotNull { ClassUtil.getJVMClassName(it) }.distinct()
+
+    /** Returns the directories [module] is compiled to. Requires a read action. */
+    fun getOutputRoots(module: Module, sourceFile: VirtualFile): List<Path> {
+        val isTest = ProjectRootManager.getInstance(module.project).fileIndex.isInTestSourceContent(sourceFile)
+        val entries = OrderEnumerator.orderEntries(module).withoutSdk().withoutLibraries().withoutDepModules()
+        return (if (isTest) entries else entries.productionOnly()).classes().toPaths()
+    }
+
+    /** Returns the output directories and libraries [module] is compiled against. Requires a read action. */
+    fun getClasspath(module: Module): List<Path> =
+            OrderEnumerator.orderEntries(module).recursively().withoutSdk().classes().toPaths()
+
+    /** Uses the URLs, as the roots would not contain directories the VFS doesn't know yet, e.g. after the first build. */
+    private fun OrderRootsEnumerator.toPaths(): List<Path> = urls
+            .filter { VirtualFileManager.extractProtocol(it) in LOCAL_PROTOCOLS }
+            .map { Path.of(VirtualFileManager.extractPath(it).removeSuffix(URLUtil.JAR_SEPARATOR)) }
+
+    /**
+     * Returns the .class files of the top-level classes [classNames] and all of their nested, local and anonymous classes.
+     */
+    fun findClassFiles(classNames: List<String>, outputRoots: List<Path>): List<Path> {
+        if (classNames.isEmpty()) {
+            throw SmaliGenerationException("The file does not contain any classes or functions.")
+        }
+        val classFiles = classNames.flatMap { findClassFiles(it, outputRoots) }
+        if (classFiles.isEmpty()) {
+            throw SmaliGenerationException("No compiled classes found for ${classNames.joinToString()}.")
+        }
+        return classFiles
+    }
+
+    private fun findClassFiles(className: String, outputRoots: List<Path>): List<Path> {
+        val classFile = outputRoots
+                .map { it.resolve(className.replace('.', '/') + CLASS_EXTENSION) }
+                .firstOrNull { Files.isRegularFile(it) }
+                ?: return emptyList()
+
+        val nestedPrefix = className.substringAfterLast('.') + "$"
+        val nestedClassFiles = Files.list(classFile.parent).use { files ->
+            files.filter { it.name.startsWith(nestedPrefix) && it.name.endsWith(CLASS_EXTENSION) }.sorted().toList()
+        }
+        return listOf(classFile) + nestedClassFiles
+    }
+
+    private const val CLASS_EXTENSION = ".class"
+    private val LOCAL_PROTOCOLS = setOf(URLUtil.FILE_PROTOCOL, URLUtil.JAR_PROTOCOL)
+}

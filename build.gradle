@@ -8,12 +8,16 @@ group = 'org.ollide'
 version = '2.1.0-SNAPSHOT'
 
 dependencies {
-    implementation fileTree(dir: 'lib', include: '*.jar')
-    implementation 'org.smali:baksmali:2.5.2'
+    implementation 'com.android.tools:r8:9.6.3'
+    implementation 'com.android.tools.smali:smali-baksmali:3.0.10'
+
+    testImplementation 'junit:junit:4.13.2'
 
     intellijPlatform {
         intellijIdeaCommunity '2024.3.7.1'
         bundledPlugin 'com.intellij.java'
+        testBundledPlugin 'org.jetbrains.kotlin'
+        testFramework org.jetbrains.intellij.platform.gradle.TestFrameworkType.Platform.INSTANCE
     }
 }
 
@@ -36,10 +40,10 @@ intellijPlatform {
     }
 
     pluginVerification {
-        // TODO: add OVERRIDE_ONLY_API_USAGES once DexCompiler no longer calls OrderEnumerationHandler
         failureLevel = [
                 org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask.FailureLevel.COMPATIBILITY_PROBLEMS,
                 org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask.FailureLevel.INVALID_PLUGIN,
+                org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask.FailureLevel.OVERRIDE_ONLY_API_USAGES,
         ]
         ides {
             create 'IC', '2024.3.7.1'

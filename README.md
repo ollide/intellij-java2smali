@@ -9,10 +9,11 @@ Have you ever compiled and packaged a dummy Android application just to grab som
 
 ## Usage ##
 
-1. create or open a Java source file with your desired functionality
+1. create or open a Java or Kotlin source file with your desired functionality
 2. click 'Build' and 'Compile to smali'
 3. wait while IDEA's indicating the compilation process
-4. the smali file is opened automatically in your editor
+4. the smali code of all classes in the file is opened in a read-only editor tab
+5. optional: click 'Save to directory…' to save it, one `.smali` file per class
 
 <img src="img/plugin_usage2.gif" alt="java2smali usage gif" width="555">
 
@@ -47,9 +48,9 @@ and add the following line:
 
 ## Third-Party Libraries &amp; Credits ##
 
-- [dx](http://developer.android.com/tools/help/index.html#tools-platform) from the Android platform-tools is used to create a .dex version of the compiled Java (.class) file
-- [baksmali](https://github.com/JesusFreke/smali) –
-  a great disassembler for Android's dex format is used to create the final .smali output file
+- [D8](https://developer.android.com/tools/d8) from the Android build-tools is used to create a .dex version of the compiled Java (.class) file
+- [baksmali](https://github.com/google/smali) –
+  a great disassembler for Android's dex format is used to create the final smali code
 - [intellij-emberjs](https://github.com/Turbo87/intellij-emberjs) –
   a nicely written plugin which uses the gradle-intellij-plugin with Kotlin
  
