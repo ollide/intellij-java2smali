@@ -12,6 +12,8 @@ dependencies {
     implementation 'com.android.tools.smali:smali-baksmali:3.0.10'
 
     testImplementation 'junit:junit:4.13.2'
+    testUiImplementation 'org.junit.jupiter:junit-jupiter:5.11.0'
+    testUiRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.0'
 
     intellijPlatform {
         intellijIdeaCommunity '2024.3.7.1'
