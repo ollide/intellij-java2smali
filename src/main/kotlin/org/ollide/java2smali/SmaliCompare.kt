@@ -3,6 +3,7 @@ package org.ollide.java2smali
 import com.intellij.diff.DiffContentFactory
 import com.intellij.diff.DiffDialogHints
 import com.intellij.diff.DiffManager
+import com.intellij.diff.chains.SimpleDiffRequestChain
 import com.intellij.diff.requests.SimpleDiffRequest
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.WindowWrapper
@@ -27,6 +28,22 @@ object SmaliCompare {
                     file to "Before", changed to "After"))
         }
     }
+
+    /**
+     * Shows the change from version `step - 1` to version [step] of the [SmaliHistory];
+     * the arrows of the diff view step through the other changes.
+     */
+    fun showHistory(project: Project, versions: List<SmaliHistory.Version>, step: Int) {
+        // the index of the chain can only be passed here, setting it later has no effect
+        val chain = SimpleDiffRequestChain(createHistoryRequests(project, versions), step - 1)
+        DiffManager.getInstance().showDiff(project, chain, NEW_WINDOW)
+    }
+
+    /** One request per change, oldest first */
+    fun createHistoryRequests(project: Project?, versions: List<SmaliHistory.Version>): List<SimpleDiffRequest> =
+            versions.zipWithNext { old, new ->
+                createRequest(project, "${new.file.name}: ${SmaliHistory.describe(old, new)}", old.file to old.label, new.file to new.label)
+            }
 
     /** The smali code is highlighted, but the diff view doesn't offer the explanations and navigation of the viewer. */
     fun createRequest(project: Project?, title: String, left: Pair<SmaliVirtualFile, String>, right: Pair<SmaliVirtualFile, String>): SimpleDiffRequest {

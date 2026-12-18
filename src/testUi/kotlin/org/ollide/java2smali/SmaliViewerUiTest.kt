@@ -32,7 +32,7 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * Starts a real IDE with the built plugin, converts a Java file and checks the smali viewer:
  * the side-by-side editor, the banner, hover docs, navigation, the structure popup, changing the API level and comparing,
- * and that the module is only built again after the source has changed.
+ * that the module is only built again after the source has changed, and the history.
  * Run with `./gradlew testUi`. The detailed behavior is tested in the headless tests.
  */
 class SmaliViewerUiTest {
@@ -125,6 +125,11 @@ class SmaliViewerUiTest {
                         waitFor("the regenerated code", timeout = 15.seconds) { x { byVisibleText("Show changes") }.notPresent() }
                         assertTrue(editors().filter { it.fileName == "Hello.smali" }.any { "const-string v1, \"Hi \"" in it.text }, "the regenerated code")
                         assertTrue(builds() == 2, "the changed source is built")
+
+                        // the history lists the changes, newest first
+                        clickLink("History")
+                        chooseItem("Changes of Hello.smali") { 0 }
+                        waitForDiffWindow("Hello.smali: greet(): +1 −1", "· API 21")
                     }
                 }
     }
@@ -155,14 +160,17 @@ class SmaliViewerUiTest {
         onEdt { cast(link.component, HyperlinkLabelRef::class).doClick() }
     }
 
-    private fun Finder.chooseApiLevel(popupTitle: String, level: Int) {
-        val levels = waitForPopup(popupTitle).x(JListUiComponent::class.java) { byType("com.intellij.ui.components.JBList") }
-        // the driver reads the items cut off, e.g. "API 24 · Android ..."
-        val index = levels.items.indexOfFirst { it.startsWith("API $level ") }
-        assertTrue(index >= 0, "API $level in ${levels.items}")
+    // the driver reads the items cut off, e.g. "API 24 · Android ..."
+    private fun Finder.chooseApiLevel(popupTitle: String, level: Int) = chooseItem(popupTitle) { items -> items.indexOfFirst { it.startsWith("API $level ") } }
+
+    private fun Finder.chooseItem(popupTitle: String, index: (List<String>) -> Int) {
+        val list = waitForPopup(popupTitle).x(JListUiComponent::class.java) { byType("com.intellij.ui.components.JBList") }
+        val items = list.items
+        val chosen = index(items)
+        assertTrue(chosen in items.indices, "the item to choose in $items")
         onEdt {
-            cast(levels.component, JListRef::class).setSelectedIndex(index)
-            utility(PopupUtilRef::class).getPopupContainerFor(levels.component).handleSelect(true)
+            cast(list.component, JListRef::class).setSelectedIndex(chosen)
+            utility(PopupUtilRef::class).getPopupContainerFor(list.component).handleSelect(true)
         }
     }
 

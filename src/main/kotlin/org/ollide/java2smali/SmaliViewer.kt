@@ -38,7 +38,7 @@ import javax.swing.SwingConstants
  */
 class SmaliVirtualFile(
         val sourceFile: VirtualFile,
-        private val sourceText: String,
+        val sourceText: String,
         val smaliClasses: List<SmaliClass>,
         val apiLevel: Int = ApiLevels.DEFAULT,
 ) :
@@ -89,8 +89,10 @@ object SmaliViewer {
         get() = PropertiesComponent.getInstance().getBoolean(SIDE_BY_SIDE_PROPERTY, true)
         set(value) = PropertiesComponent.getInstance().setValue(SIDE_BY_SIDE_PROPERTY, value, true)
 
-    /** Shows the smali code and replaces the tab of an earlier run for the same source file. */
+    /** Shows the smali code and replaces the tab of an earlier run for the same source file. Adds it to the [SmaliHistory]. */
     fun open(project: Project, file: SmaliVirtualFile) {
+        // before opening, as the banner offers the history once there are two versions
+        SmaliHistory.getInstance(project).record(file)
         val editorManager = FileEditorManagerEx.getInstanceEx(project)
         val oldFiles = editorManager.openFiles.filter { it is SmaliVirtualFile && it.sourceFile == file.sourceFile }
 
@@ -169,6 +171,11 @@ class SmaliNotificationProvider : EditorNotificationProvider, DumbAware {
                     compare = createActionLabel("Compare…") { chooseComparison(project, file, compare) }
                     compare.toolTipText = "Compare with the code for another API level"
                 }
+                if (SmaliHistory.getInstance(project).versions(file.sourceFile).size > 1) {
+                    lateinit var history: HyperlinkLabel
+                    history = createActionLabel("History") { chooseHistoryStep(project, file, history) }
+                    history.toolTipText = "See what each change did to the code since the IDE started"
+                }
                 createActionLabel(if (SmaliViewer.isSideBySide) "Show in tab" else "Show beside source") {
                     SmaliViewer.toggleSideBySide(project, file)
                 }
@@ -189,6 +196,18 @@ class SmaliNotificationProvider : EditorNotificationProvider, DumbAware {
         showApiLevels(label, "Compare with", levels, levels.firstOrNull { it.level > file.apiLevel }) {
             SmaliCompare.compareApiLevels(project, file, it.level)
         }
+    }
+
+    /** Lists the changes, newest first; the diff view shows the chosen one and steps through the others. */
+    private fun chooseHistoryStep(project: Project, file: SmaliVirtualFile, label: HyperlinkLabel) {
+        val versions = SmaliHistory.getInstance(project).versions(file.sourceFile)
+        val steps = (versions.size - 1 downTo 1).toList()
+        val step = object : BaseListPopupStep<Int>("Changes of ${file.name}", steps) {
+            override fun getTextFor(value: Int) = "${versions[value].timeText}  ${SmaliHistory.describe(versions[value - 1], versions[value])}"
+            override fun onChosen(selectedValue: Int, finalChoice: Boolean): PopupStep<*>? =
+                    doFinalStep { SmaliCompare.showHistory(project, versions, selectedValue) }
+        }
+        JBPopupFactory.getInstance().createListPopup(step).showUnderneathOf(label)
     }
 
     private fun showApiLevels(label: HyperlinkLabel, title: String, levels: List<ApiLevel>, selected: ApiLevel?, onChosen: (ApiLevel) -> Unit) {

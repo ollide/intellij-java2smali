@@ -1,13 +1,13 @@
 package org.ollide.java2smali
 
-import com.intellij.openapi.actionSystem.ActionManager
-import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.codeInsight.folding.CodeFoldingManager
 import com.intellij.diff.contents.DocumentContent
-import com.intellij.lang.documentation.ide.IdeDocumentationTargetProvider
 import com.intellij.ide.structureView.TreeBasedStructureViewBuilder
 import com.intellij.ide.util.treeView.smartTree.TreeElement
 import com.intellij.lang.LanguageStructureViewBuilder
+import com.intellij.lang.documentation.ide.IdeDocumentationTargetProvider
+import com.intellij.openapi.actionSystem.ActionManager
+import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.actionSystem.IdeActions
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.editor.Editor
@@ -16,21 +16,22 @@ import com.intellij.openapi.editor.colors.EditorColors
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileTypes.FileTypeManager
 import com.intellij.openapi.fileTypes.UnknownFileType
+import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
-import com.intellij.openapi.util.Disposer
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassOwner
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiField
 import com.intellij.psi.PsiMethod
 import com.intellij.testFramework.PsiTestUtil
+import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.ui.EditorNotificationPanel
 import com.intellij.ui.HyperlinkLabel
 import com.intellij.util.ui.UIUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import java.awt.Font
 import java.nio.file.Path
+import java.time.LocalTime
 
 class IdeIntegrationTest : BasePlatformTestCase() {
 
@@ -113,6 +114,81 @@ class IdeIntegrationTest : BasePlatformTestCase() {
         assertEquals(listOf("API 21", "API 24"), request.contentTitles)
         assertEquals(listOf("left", "right"), request.contents.map { (it as DocumentContent).document.text })
         assertEquals(left.fileType, (request.contents.first() as DocumentContent).contentType)
+    }
+
+    fun `test history keeps each different version`() {
+        val source = myFixture.configureByText("Foo.java", "class Foo {}").virtualFile
+        val history = SmaliHistory.getInstance(project)
+        fun smali(sourceText: String, code: String, apiLevel: Int = 24) = SmaliVirtualFile(source, sourceText, listOf(SmaliClass("Foo", code)), apiLevel)
+
+        history.record(smali("class Foo {}", "first"))
+        history.record(smali("class Foo {}", "first"))
+        assertEquals("the same code is kept once", 1, history.versions(source).size)
+
+        history.record(smali("class Foo {}", "first", 21))
+        history.record(smali("class Foo { int a; }", "second", 21))
+        assertEquals(listOf("first", "first", "second"), history.versions(source).map { it.file.model.text })
+
+        repeat(SmaliHistory.LIMIT) { history.record(smali("class Foo {}", "more $it")) }
+        assertEquals(SmaliHistory.LIMIT, history.versions(source).size)
+        assertEquals("more ${SmaliHistory.LIMIT - 1}", history.versions(source).last().file.model.text)
+    }
+
+    fun `test history describes the changes of the smali code`() {
+        fun model(vararg classes: Pair<String, String>) = SmaliModel(classes.map { SmaliClass(it.first, it.second.trimIndent()) }, "Foo.java", 20)
+        val foo = """
+            .class LFoo;
+            .super Ljava/lang/Object;
+            .field private count:I
+            .method public greet()V
+                .registers 1
+                .line 3
+                return-void
+            .end method
+            """.trimIndent()
+        val changed = foo.replace(".line 3\n    return-void", ".line 4\n    const/4 v0, 0x1\n    return-void")
+        fun describe(old: SmaliModel, new: SmaliModel) = SmaliChanges.describe(old, new)
+
+        assertEquals(listOf("greet(): +1"), describe(model("Foo" to foo), model("Foo" to changed)))
+        assertEquals("a shifted source line", listOf("only .line numbers"), describe(model("Foo" to foo), model("Foo" to foo.replace(".line 3", ".line 5"))))
+        assertEquals(listOf("new class Foo\$Bar"), describe(model("Foo" to foo), model("Foo" to foo, "Foo\$Bar" to ".class LFoo\$Bar;")))
+        assertEquals(listOf("removed class Foo\$Bar"), describe(model("Foo" to foo, "Foo\$Bar" to ".class LFoo\$Bar;"), model("Foo" to foo)))
+        assertEquals(listOf("new method other()", "removed field count"), describe(model("Foo" to foo),
+                model("Foo" to foo.replace(".field private count:I", ".method other()V\n.end method"))))
+        assertEquals(listOf("Foo changed"), describe(model("Foo" to foo), model("Foo" to foo.replace("Ljava/lang/Object;", "LBase;"))))
+
+        val source = myFixture.configureByText("Foo.java", "class Foo {}").virtualFile
+        fun version(apiLevel: Int, code: String) =
+                SmaliHistory.Version(SmaliVirtualFile(source, "class Foo {}", listOf(SmaliClass("Foo", code.trimIndent())), apiLevel), LocalTime.of(14, 5, 9))
+        assertEquals("greet(): +1", SmaliHistory.describe(version(24, foo), version(24, changed)))
+        assertEquals("API 24 → API 21: greet(): +1", SmaliHistory.describe(version(24, foo), version(21, changed)))
+        assertEquals("API 24 → API 21: same code", SmaliHistory.describe(version(24, foo), version(21, foo)))
+        val many = foo.replace(".field private count:I", (1..5).joinToString("\n") { ".field f$it:I" })
+        assertEquals("new field f1, new field f2, new field f3 +3 more", SmaliHistory.describe(version(24, foo), version(24, many)))
+        assertEquals("14:05:09 · API 24", version(24, foo).label)
+    }
+
+    fun `test banner offers the history from the second version`() {
+        val source = myFixture.configureByText("Foo.java", "class Foo {}").virtualFile
+        val first = SmaliVirtualFile(source, "class Foo {}", listOf(SmaliClass("Foo", "first")), 24)
+        SmaliHistory.getInstance(project).record(first)
+        assertFalse("History" in links(banner(first)))
+
+        val second = SmaliVirtualFile(source, "class Foo {}", listOf(SmaliClass("Foo", "second")), 21)
+        SmaliHistory.getInstance(project).record(second)
+        assertEquals(listOf("API 21", "Compare…", "History", "Show in tab", "Save to directory…"), links(banner(second)))
+    }
+
+    fun `test history diff has a step per change`() {
+        val source = myFixture.configureByText("Foo.java", "class Foo {}").virtualFile
+        val versions = listOf(24 to "first", 21 to "second", 21 to "third").mapIndexed { i, (apiLevel, code) ->
+            SmaliHistory.Version(SmaliVirtualFile(source, "class Foo {}", listOf(SmaliClass("Foo", code)), apiLevel), LocalTime.of(14, 0, i))
+        }
+
+        val requests = SmaliCompare.createHistoryRequests(project, versions)
+        assertEquals(listOf("Foo.smali: API 24 → API 21: Foo changed", "Foo.smali: Foo changed"), requests.map { it.title })
+        assertEquals(listOf("14:00:01 · API 21", "14:00:02 · API 21"), requests[1].contentTitles)
+        assertEquals(listOf("second", "third"), requests[1].contents.map { (it as DocumentContent).document.text })
     }
 
     private fun banner(smali: SmaliVirtualFile): EditorNotificationPanel {

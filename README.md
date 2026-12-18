@@ -17,7 +17,8 @@ Have you ever compiled and packaged a dummy Android application just to grab som
 6. Ctrl/Cmd+click on classes, methods, fields or labels to jump to them, open the structure view for an overview
 7. click the API level in the banner (e.g. 'API 24') to see the code D8 creates for another minimum API level, or 'Compare…' to see the differences side by side
 8. after changing the source, click 'Show changes' to see what the change did to the smali code
-9. optional: click 'Save to directory…' to save it, one `.smali` file per class
+9. click 'History' to step through what each change did, since the IDE started
+10. optional: click 'Save to directory…' to save it, one `.smali` file per class
 
 <img src="img/plugin_usage2.gif" alt="java2smali usage gif" width="555">
 

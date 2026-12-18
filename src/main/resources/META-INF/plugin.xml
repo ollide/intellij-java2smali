@@ -19,6 +19,7 @@
       It uses the classes of the last build if the file hasn't changed since, which shows the code without waiting for a build<br>
       Choose the minimum API level (21 to 37) D8 compiles for<br>
       Compare the code of two API levels, or before and after a change of the source, in the diff view<br>
+      A history of the code to step through what each change did<br>
       Support for Kotlin files with top-level functions, files with several classes and @file:JvmName<br>
       Replaced dx with D8 to support current Java versions<br>
       Failures are now shown as notifications, the conversion no longer blocks the IDE<br>
