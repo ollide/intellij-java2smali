@@ -66,6 +66,20 @@ object CompiledClassFinder {
         return listOf(classFile) + nestedClassFiles
     }
 
+    /**
+     * Returns the .class files like [findClassFiles] if all of them were written after [sourceFile] was last saved, otherwise null.
+     * Doesn't notice changes of other files the classes depend on, e.g. constants or resource ids.
+     */
+    fun findUpToDateClassFiles(classNames: List<String>, outputRoots: List<Path>, sourceFile: Path): List<Path>? {
+        val classFiles = try {
+            findClassFiles(classNames, outputRoots)
+        } catch (_: SmaliGenerationException) {
+            return null
+        }
+        val sourceModified = Files.getLastModifiedTime(sourceFile)
+        return classFiles.takeIf { files -> files.all { Files.getLastModifiedTime(it) > sourceModified } }
+    }
+
     private const val CLASS_EXTENSION = ".class"
     private val LOCAL_PROTOCOLS = setOf(URLUtil.FILE_PROTOCOL, URLUtil.JAR_PROTOCOL)
 }

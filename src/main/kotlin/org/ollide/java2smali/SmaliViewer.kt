@@ -16,19 +16,32 @@ import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.MessageDialogBuilder
 import com.intellij.openapi.ui.Messages
+import com.intellij.openapi.ui.popup.JBPopupFactory
+import com.intellij.openapi.ui.popup.PopupStep
+import com.intellij.openapi.ui.popup.util.BaseListPopupStep
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.testFramework.LightVirtualFile
 import com.intellij.ui.EditorNotificationPanel
 import com.intellij.ui.EditorNotificationProvider
+import com.intellij.ui.HyperlinkLabel
 import java.io.IOException
 import java.util.function.Function
 import javax.swing.JComponent
 import javax.swing.SwingConstants
 
-/** Read-only, in-memory file with the smali code of all classes of [sourceFile]. */
-class SmaliVirtualFile(val sourceFile: VirtualFile, private val sourceText: String, val smaliClasses: List<SmaliClass>) :
+/**
+ * Read-only, in-memory file with the smali code of all classes of [sourceFile].
+ *
+ * @property apiLevel the minimum Android API level the code was generated for
+ */
+class SmaliVirtualFile(
+        val sourceFile: VirtualFile,
+        private val sourceText: String,
+        val smaliClasses: List<SmaliClass>,
+        val apiLevel: Int = ApiLevels.DEFAULT,
+) :
         LightVirtualFile(sourceFile.nameWithoutExtension + SMALI_EXTENSION, smaliFileType(), "") {
 
     val model = SmaliModel(smaliClasses, sourceFile.name, StringUtil.countNewLines(sourceText) + 1)
@@ -45,7 +58,7 @@ class SmaliVirtualFile(val sourceFile: VirtualFile, private val sourceText: Stri
         isWritable = false
     }
 
-    fun copy() = SmaliVirtualFile(sourceFile, sourceText, smaliClasses)
+    fun copy() = SmaliVirtualFile(sourceFile, sourceText, smaliClasses, apiLevel)
 
     /** Creates one file per class in [directory], as expected by the smali assembler. */
     @Throws(IOException::class)
@@ -122,13 +135,13 @@ object SmaliViewer {
     }
 }
 
-/** Adds a banner to the smali editor which allows saving the code. */
 /** Generated code can't be edited, so the IDE's reader mode (and its label in the editor) only gets in the way. */
 class SmaliReaderModeMatcher : ReaderModeMatcher {
     override fun matches(project: Project, file: VirtualFile, editor: Editor?, mode: ReaderModeProvider.ReaderMode): Boolean? =
             if (file is SmaliVirtualFile) false else null
 }
 
+/** Adds a banner to the smali editor which tells where the code comes from and allows changing and saving it. */
 class SmaliNotificationProvider : EditorNotificationProvider, DumbAware {
 
     override fun collectNotificationData(project: Project, file: VirtualFile): Function<in FileEditor, out JComponent?>? {
@@ -137,13 +150,24 @@ class SmaliNotificationProvider : EditorNotificationProvider, DumbAware {
             val isStale = file.isStale
             val status = if (isStale) EditorNotificationPanel.Status.Warning else EditorNotificationPanel.Status.Info
             EditorNotificationPanel(editor, status).apply {
-                text = when {
-                    isStale -> "${file.sourceFile.name} has changed"
-                    file.smaliClasses.size > 1 -> "Generated from ${file.sourceFile.name} (${file.smaliClasses.size} classes)"
-                    else -> "Generated from ${file.sourceFile.name}"
-                }
+                val classes = if (file.smaliClasses.size > 1) " (${file.smaliClasses.size} classes)" else ""
+                text = if (isStale) "${file.sourceFile.name} has changed"
+                else "Generated from ${file.sourceFile.name}$classes"
                 if (isStale && file.sourceFile.isValid) {
-                    createActionLabel("Regenerate") { SmaliGenerator.generate(project, file.sourceFile) }
+                    createActionLabel("Regenerate") { SmaliGenerator.generate(project, file.sourceFile, file.apiLevel, build = true) }
+                    createActionLabel("Show changes") { SmaliCompare.showChanges(project, file) }
+                }
+                // the level is a link, as the text gets cut off when the editor is narrow
+                if (file.sourceFile.isValid) {
+                    lateinit var level: HyperlinkLabel
+                    level = createActionLabel("API ${file.apiLevel}") { chooseApiLevel(project, file, level) }
+                    level.toolTipText = "Generated for ${ApiLevels.of(file.apiLevel)}. Click to change the minimum API level."
+                }
+                // comparing a changed source with another level would mix both changes
+                if (!isStale && file.sourceFile.isValid) {
+                    lateinit var compare: HyperlinkLabel
+                    compare = createActionLabel("Compare…") { chooseComparison(project, file, compare) }
+                    compare.toolTipText = "Compare with the code for another API level"
                 }
                 createActionLabel(if (SmaliViewer.isSideBySide) "Show in tab" else "Show beside source") {
                     SmaliViewer.toggleSideBySide(project, file)
@@ -151,6 +175,28 @@ class SmaliNotificationProvider : EditorNotificationProvider, DumbAware {
                 createActionLabel("Save to directory…") { save(project, file) }
             }
         }
+    }
+
+    /** The chosen level is used for later conversions as well. */
+    private fun chooseApiLevel(project: Project, file: SmaliVirtualFile, label: HyperlinkLabel) =
+            showApiLevels(label, "Minimum API Level", ApiLevels.ALL, ApiLevels.of(file.apiLevel)) {
+                ApiLevels.selected = it.level
+                SmaliGenerator.generate(project, file.sourceFile, it.level)
+            }
+
+    private fun chooseComparison(project: Project, file: SmaliVirtualFile, label: HyperlinkLabel) {
+        val levels = ApiLevels.ALL.filter { it.level != file.apiLevel }
+        showApiLevels(label, "Compare with", levels, levels.firstOrNull { it.level > file.apiLevel }) {
+            SmaliCompare.compareApiLevels(project, file, it.level)
+        }
+    }
+
+    private fun showApiLevels(label: HyperlinkLabel, title: String, levels: List<ApiLevel>, selected: ApiLevel?, onChosen: (ApiLevel) -> Unit) {
+        val step = object : BaseListPopupStep<ApiLevel>(title, levels) {
+            override fun onChosen(selectedValue: ApiLevel, finalChoice: Boolean): PopupStep<*>? = doFinalStep { onChosen(selectedValue) }
+        }
+        step.defaultOptionIndex = maxOf(0, levels.indexOf(selected))
+        JBPopupFactory.getInstance().createListPopup(step).showUnderneathOf(label)
     }
 
     private fun save(project: Project, file: SmaliVirtualFile) {

@@ -57,3 +57,8 @@ intellijPlatform {
         token = providers.environmentVariable('ORG_GRADLE_PROJECT_intellijPublishToken')
     }
 }
+
+// the IDE of the UI test slows the machine down, which makes the timing of some headless tests unreliable
+tasks.named('testUi') {
+    mustRunAfter tasks.named('test')
+}

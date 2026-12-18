@@ -3,6 +3,7 @@ package org.ollide.java2smali
 import com.intellij.util.io.URLUtil
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -10,6 +11,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
 
 /** Converts the compiled classes of the `samples` package. */
 class SmaliConversionTest {
@@ -85,19 +87,58 @@ class SmaliConversionTest {
     }
 
     @Test
+    fun `class files are up to date only if all are newer than the source`() {
+        val root = temp.newFolder("out").toPath()
+        val source = temp.newFile("Foo.java").toPath()
+        val foo = Files.createFile(root.resolve("Foo.class"))
+        val nested = Files.createFile(root.resolve("Foo\$Bar.class"))
+        fun setModified(file: Path, seconds: Long) = Files.setLastModifiedTime(file, FileTime.fromMillis(seconds * 1000))
+        fun upToDate() = CompiledClassFinder.findUpToDateClassFiles(listOf("Foo"), listOf(root), source)
+
+        setModified(source, 100)
+        setModified(foo, 200)
+        setModified(nested, 200)
+        assertEquals(listOf(foo, nested), upToDate())
+
+        setModified(nested, 50)
+        assertNull("a class file is older than the source", upToDate())
+
+        setModified(nested, 200)
+        setModified(source, 300)
+        assertNull("the source was saved after the build", upToDate())
+
+        assertNull("never compiled", CompiledClassFinder.findUpToDateClassFiles(listOf("Missing"), listOf(root), source))
+    }
+
+    @Test
     fun `invalid class file reports the D8 error`() {
         val file = temp.root.toPath().resolve("Broken.class")
         Files.write(file, byteArrayOf(1, 2, 3))
 
-        val error = assertThrows(SmaliGenerationException::class.java) { Class2DexHelper.dexClassFiles(listOf(file), emptyList()) }
+        val error = assertThrows(SmaliGenerationException::class.java) { Class2DexHelper.dexClassFiles(listOf(file), emptyList(), ApiLevels.DEFAULT) }
         assertTrue(error.message, error.message!!.startsWith("D8 failed: "))
     }
 
-    private fun convert(vararg classNames: String): List<SmaliClass> {
+    @Test
+    fun `api level decides what D8 has to replace`() {
+        fun greetMethods(apiLevel: Int) = convert("samples.HelloDefaultMethod", apiLevel = apiLevel).single().text
+                .lines().filter { it.startsWith(".method") && "greet()" in it }
+
+        assertEquals(1, greetMethods(21).size)
+        // Android 7.0 supports default methods, so the class no longer needs a copy of the inherited method
+        assertEquals(emptyList<String>(), greetMethods(24))
+    }
+
+    @Test
+    fun `all api levels can be converted`() {
+        ApiLevels.ALL.forEach { assertEquals(it.toString(), "HelloRecord", convert("samples.HelloRecord", apiLevel = it.level).first().name) }
+    }
+
+    private fun convert(vararg classNames: String, apiLevel: Int = ApiLevels.DEFAULT): List<SmaliClass> {
         val classFiles = CompiledClassFinder.findClassFiles(classNames.toList(), OUTPUT_ROOTS)
         // listed twice on purpose: duplicate classes on the classpath are common and must not fail
-        val dex = Class2DexHelper.dexClassFiles(classFiles, OUTPUT_ROOTS + listOf(KOTLIN_STDLIB, KOTLIN_STDLIB))
-        return Dex2SmaliHelper.disassemble(dex, "samples")
+        val dex = Class2DexHelper.dexClassFiles(classFiles, OUTPUT_ROOTS + listOf(KOTLIN_STDLIB, KOTLIN_STDLIB), apiLevel)
+        return Dex2SmaliHelper.disassemble(dex, "samples", apiLevel)
     }
 
     private companion object {

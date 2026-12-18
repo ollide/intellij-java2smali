@@ -1,12 +1,17 @@
 package org.ollide.java2smali
 
+import com.intellij.driver.client.Driver
 import com.intellij.driver.client.Remote
+import com.intellij.driver.model.OnDispatcher
+import com.intellij.driver.sdk.ui.remote.Component
 import com.intellij.driver.sdk.invokeAction
 import com.intellij.driver.sdk.openFile
 import com.intellij.driver.sdk.setupOrDetectSdk
 import com.intellij.driver.sdk.singleProject
 import com.intellij.driver.sdk.ui.Finder
+import com.intellij.driver.sdk.ui.ui
 import com.intellij.driver.sdk.ui.components.JEditorUiComponent
+import com.intellij.driver.sdk.ui.components.JListUiComponent
 import com.intellij.driver.sdk.ui.components.ideFrame
 import com.intellij.driver.sdk.waitFor
 import com.intellij.driver.sdk.waitForIndicators
@@ -19,13 +24,15 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
+import kotlin.io.path.readLines
 import kotlin.io.path.writeText
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
  * Starts a real IDE with the built plugin, converts a Java file and checks the smali viewer:
- * the side-by-side editor, the banner, hover docs, navigation and the structure popup.
+ * the side-by-side editor, the banner, hover docs, navigation, the structure popup, changing the API level and comparing,
+ * and that the module is only built again after the source has changed.
  * Run with `./gradlew testUi`. The detailed behavior is tested in the headless tests.
  */
 class SmaliViewerUiTest {
@@ -36,7 +43,7 @@ class SmaliViewerUiTest {
     @Test
     fun `convert a java file and use the smali viewer`() {
         createProject()
-        Starter.newContext("smaliViewer", TestCase(IdeProductProvider.IC, LocalProjectInfo(projectDir))
+        val context = Starter.newContext("smaliViewer", TestCase(IdeProductProvider.IC, LocalProjectInfo(projectDir))
                 .withVersion(checkNotNull(System.getProperty("ide.test.version")) { "run with ./gradlew testUi" }))
                 .apply {
                     pluginConfigurator.installPluginFromPath(Path.of(checkNotNull(System.getProperty("path.to.build.plugin"))))
@@ -45,7 +52,9 @@ class SmaliViewerUiTest {
                         addSystemProperty("ide.show.tips.on.startup.default.value", false)
                     }
                 }
-                .runIdeWithDriver()
+        val log = context.paths.testHome.resolve("log/idea.log")
+        fun buildsSoFar() = log.readLines().count { "Building module 'sample' for Hello.java" in it }
+        context.runIdeWithDriver()
                 .useDriverAndCloseIde {
                     waitForIndicators(5.minutes)
                     setupOrDetectSdk(singleProject(), "testJdk", "JavaSDK", System.getProperty("java.home"))
@@ -54,6 +63,9 @@ class SmaliViewerUiTest {
 
                     ideFrame {
                         val source = editor("Hello.java")
+                        // the log is kept between runs
+                        val earlierBuilds = buildsSoFar()
+                        fun builds() = buildsSoFar() - earlierBuilds
                         invokeAction("generateSmaliCode", component = source.component)
 
                         // the smali code opens read-only beside the source
@@ -70,7 +82,6 @@ class SmaliViewerUiTest {
                         smali.moveCaretToOffset(smali.text.indexOf("return-object") + 2)
                         invokeAction("QuickJavaDoc", component = smali.component)
                         waitForPopup("Returns")
-                        smali.keyboard { escape() }
 
                         // a label jumps to its definition
                         val text = smali.text
@@ -93,7 +104,27 @@ class SmaliViewerUiTest {
                         // the structure popup lists the members
                         invokeAction("FileStructurePopup", component = smali.component)
                         waitForPopup("greet")
-                        smali.keyboard { escape() }
+
+                        // another API level regenerates the code
+                        clickLink("API 21")
+                        chooseApiLevel("Minimum API Level", 24)
+                        waitFor("the code for API 24", timeout = 2.minutes) { x { byVisibleText("API 24") }.present() }
+                        assertTrue(builds() == 1, "the unchanged source is not built again")
+
+                        // two API levels are compared in the diff view
+                        clickLink("Compare…")
+                        chooseApiLevel("Compare with", 21)
+                        waitForDiffWindow("Hello.smali: API 24 vs API 21", "API 24 · Android 7.0", "API 21 · Android 5.0")
+
+                        // after a change of the source, the diff view shows what it did to the smali code
+                        openFile("src/com/example/Hello.java")
+                        val java = editor("Hello.java")
+                        java.text = java.text.replace("\"Hello \"", "\"Hi \"")
+                        clickLink("Show changes")
+                        waitForDiffWindow("Hello.smali: before and after changing Hello.java", "Before", "After")
+                        waitFor("the regenerated code", timeout = 15.seconds) { x { byVisibleText("Show changes") }.notPresent() }
+                        assertTrue(editors().filter { it.fileName == "Hello.smali" }.any { "const-string v1, \"Hi \"" in it.text }, "the regenerated code")
+                        assertTrue(builds() == 2, "the changed source is built")
                     }
                 }
     }
@@ -103,8 +134,36 @@ class SmaliViewerUiTest {
     private fun Finder.editor(fileName: String) =
             waitFor("the editor of $fileName", timeout = 15.seconds, getter = { editors().find { it.fileName == fileName } }) { it != null }!!
 
-    private fun Finder.waitForPopup(text: String) = waitFor("a popup containing '$text'", timeout = 15.seconds) {
-        xx("//div[@class='HeavyWeightWindow']").list().any { it.hasSubtext(text) }
+    private fun Finder.waitForPopup(text: String) = waitFor("a popup containing '$text'", timeout = 15.seconds,
+            getter = { xx("//div[@class='HeavyWeightWindow']").list().find { it.hasSubtext(text) } }) { it != null }!!
+
+    /** Mouse and keyboard input needs the Accessibility permission on macOS, so links and lists are used directly. */
+    private fun Finder.onEdt(code: Driver.() -> Unit) = driver.withContext(OnDispatcher.EDT) { code() }
+
+    /**
+     * The diff is shown in a window of its own. The IDE puts the name of the project in front of the title.
+     * The main window is excluded, as its title contains the diff's title if the diff is shown in a tab.
+     */
+    private fun Finder.waitForDiffWindow(title: String, vararg texts: String) {
+        val window = driver.ui.x { and(contains(byTitle(title)), not(byJavaClass("com.intellij.openapi.wm.impl.IdeFrameImpl"))) }
+        waitFor("the window '$title' with ${texts.toList()}", timeout = 2.minutes) { window.present() && texts.all { window.hasSubtext(it) } }
+    }
+
+    private fun Finder.clickLink(text: String) {
+        val link = x { byVisibleText(text) }
+        waitFor("the link '$text'", timeout = 15.seconds) { link.present() }
+        onEdt { cast(link.component, HyperlinkLabelRef::class).doClick() }
+    }
+
+    private fun Finder.chooseApiLevel(popupTitle: String, level: Int) {
+        val levels = waitForPopup(popupTitle).x(JListUiComponent::class.java) { byType("com.intellij.ui.components.JBList") }
+        // the driver reads the items cut off, e.g. "API 24 · Android ..."
+        val index = levels.items.indexOfFirst { it.startsWith("API $level ") }
+        assertTrue(index >= 0, "API $level in ${levels.items}")
+        onEdt {
+            cast(levels.component, JListRef::class).setSelectedIndex(index)
+            utility(PopupUtilRef::class).getPopupContainerFor(levels.component).handleSelect(true)
+        }
     }
 
     private val JEditorUiComponent.fileName get() = editor.getVirtualFile().getName()
@@ -166,4 +225,25 @@ class SmaliViewerUiTest {
 @Remote("com.intellij.openapi.vfs.VirtualFile")
 private interface WritableFile {
     fun isWritable(): Boolean
+}
+
+@Remote("com.intellij.ui.HyperlinkLabel")
+private interface HyperlinkLabelRef {
+    fun doClick()
+}
+
+@Remote("javax.swing.JList")
+private interface JListRef {
+    fun setSelectedIndex(index: Int)
+}
+
+@Remote("com.intellij.openapi.ui.popup.util.PopupUtil")
+private interface PopupUtilRef {
+    /** The popup of the API levels is a list popup. */
+    fun getPopupContainerFor(component: Component): ListPopupRef
+}
+
+@Remote("com.intellij.ui.popup.list.ListPopupImpl")
+private interface ListPopupRef {
+    fun handleSelect(handleFinalChoices: Boolean)
 }

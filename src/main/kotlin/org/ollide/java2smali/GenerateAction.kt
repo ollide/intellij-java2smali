@@ -21,12 +21,16 @@ class GenerateAction : AnAction() {
         val project = e.project
         val file = getVirtualFile(e)
 
-        e.presentation.isEnabled = project != null && file != null
+        val applicable = project != null && file != null && !file.isDirectory
                 && file.fileType.defaultExtension in SUPPORTED_EXTENSIONS
                 && ProjectRootManager.getInstance(project).fileIndex.getModuleForFile(file) != null
+        e.presentation.isEnabled = applicable
+        // keeps right-click menus short, the main menu shows the action disabled instead
+        if (e.isFromContextMenu) e.presentation.isVisible = applicable
     }
 
-    private fun getVirtualFile(e: AnActionEvent): VirtualFile? = e.getData(CommonDataKeys.PSI_FILE)?.virtualFile
+    /** The editor's file, or the file selected in the project view */
+    private fun getVirtualFile(e: AnActionEvent): VirtualFile? = e.getData(CommonDataKeys.VIRTUAL_FILE)
 
     private companion object {
         val SUPPORTED_EXTENSIONS = setOf("java", "kt")

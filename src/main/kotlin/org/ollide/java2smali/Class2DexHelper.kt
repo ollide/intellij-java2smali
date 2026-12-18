@@ -21,19 +21,14 @@ import java.nio.file.Path
 object Class2DexHelper {
 
     /**
-     * Minimum Android API level passed to D8. It determines which Java 8+ language features are desugared
-     * (lambdas, default/static interface methods, try-with-resources, ...) and the resulting dex file version.
-     */
-    const val MIN_API_LEVEL = 21
-
-    /**
      * Uses D8, the dexer of the Android build tools, to convert compiled java/kotlin files (.class) to dex.
      *
      * @param classFiles the .class files to convert
      * @param classpath directories and jars which D8 uses to resolve referenced classes
+     * @param apiLevel the minimum Android API level, see [ApiLevels.ALL]
      * @return the content of the dex file
      */
-    fun dexClassFiles(classFiles: List<Path>, classpath: List<Path>): ByteArray {
+    fun dexClassFiles(classFiles: List<Path>, classpath: List<Path>, apiLevel: Int): ByteArray {
         val diagnostics = DiagnosticsCollector()
         val output = DexOutput()
         val providers = mutableListOf<ClassFileResourceProvider>()
@@ -46,7 +41,7 @@ object Class2DexHelper {
                     .addProgramFiles(classFiles)
                     .addLibraryResourceProvider(jdk)
                     .addClasspathResourceProvider(FirstMatchProvider(providers - jdk))
-                    .setMinApiLevel(MIN_API_LEVEL)
+                    .setMinApiLevel(apiLevel)
                     .setMode(CompilationMode.DEBUG)
                     .setProgramConsumer(output)
                     .build()

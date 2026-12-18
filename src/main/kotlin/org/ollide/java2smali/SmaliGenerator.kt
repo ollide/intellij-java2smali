@@ -20,19 +20,25 @@ import java.util.concurrent.Callable
 /** An expected failure. The message is shown to the user. */
 class SmaliGenerationException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
-/** Builds the module of a source file, converts the file's classes to smali and shows the result. */
+/**
+ * Converts the classes of a source file to smali and shows the result.
+ * Uses the class files of the last build if they are newer than the source, otherwise builds the module first.
+ */
 class SmaliGenerator private constructor(
         private val project: Project,
         private val module: Module,
         private val sourceFile: VirtualFile,
         private val sourceText: String,
+        private val apiLevel: Int,
+        private val onResult: (SmaliVirtualFile) -> Unit,
 ) {
 
     /**
      * Project structures and builds vary a lot (Android, Gradle, Maven, plain IDEA modules),
      * so instead of compiling the single file, we trigger a general build of its module.
      */
-    private fun run() {
+    private fun build() {
+        LOG.info("Building module '${module.name}' for ${sourceFile.name}")
         val taskManager = ProjectTaskManager.getInstance(project)
         val buildTask = taskManager.createModulesBuildTask(module, true, true, true)
 
@@ -41,22 +47,25 @@ class SmaliGenerator private constructor(
                     when {
                         result.hasErrors() -> notifyFailure("The module '${module.name}' has build errors. Fix them and try again.")
                         result.isAborted -> notifyFailure("The build of module '${module.name}' did not finish.")
-                        else -> convertInBackground()
+                        else -> convertInBackground(buildIfOutdated = false)
                     }
                 }
                 .onError { notifyFailure("The module '${module.name}' could not be built: ${it.message}") }
     }
 
-    private fun convertInBackground() {
+    /** @param buildIfOutdated builds the module instead if the class files are missing or older than the source */
+    private fun convertInBackground(buildIfOutdated: Boolean) {
         object : Task.Backgroundable(project, "Converting ${sourceFile.name} to smali", true) {
-            private lateinit var smaliClasses: List<SmaliClass>
+            private var smaliClasses: List<SmaliClass>? = null
 
             override fun run(indicator: ProgressIndicator) {
-                smaliClasses = convert(indicator)
+                smaliClasses = convert(indicator, buildIfOutdated)
             }
 
-            override fun onSuccess() = 
-                    SmaliViewer.open(this@SmaliGenerator.project, SmaliVirtualFile(sourceFile, sourceText, smaliClasses))
+            override fun onSuccess() {
+                val classes = smaliClasses ?: return build()
+                onResult(SmaliVirtualFile(sourceFile, sourceText, classes, apiLevel))
+            }
 
             override fun onThrowable(error: Throwable) {
                 if (error is SmaliGenerationException) {
@@ -69,7 +78,8 @@ class SmaliGenerator private constructor(
         }.queue()
     }
 
-    private fun convert(indicator: ProgressIndicator): List<SmaliClass> {
+    /** Returns null if [buildIfOutdated] and the class files are missing or outdated. */
+    private fun convert(indicator: ProgressIndicator, buildIfOutdated: Boolean): List<SmaliClass>? {
         val input = ReadAction.nonBlocking(Callable { collectInput() })
                 .inSmartMode(project)
                 .expireWith(module)
@@ -77,11 +87,15 @@ class SmaliGenerator private constructor(
                 .executeSynchronously()
         LOG.debug("Classes: ${input.classNames}, output roots: ${input.outputRoots}")
 
-        val classFiles = CompiledClassFinder.findClassFiles(input.classNames, input.outputRoots)
+        val classFiles = if (buildIfOutdated) {
+            CompiledClassFinder.findUpToDateClassFiles(input.classNames, input.outputRoots, sourceFile.toNioPath()) ?: return null
+        } else {
+            CompiledClassFinder.findClassFiles(input.classNames, input.outputRoots)
+        }
         indicator.checkCanceled()
-        val dex = Class2DexHelper.dexClassFiles(classFiles, input.classpath)
+        val dex = Class2DexHelper.dexClassFiles(classFiles, input.classpath, apiLevel)
         indicator.checkCanceled()
-        return Dex2SmaliHelper.disassemble(dex, input.packageName)
+        return Dex2SmaliHelper.disassemble(dex, input.packageName, apiLevel)
     }
 
     private fun collectInput(): ConversionInput {
@@ -111,13 +125,22 @@ class SmaliGenerator private constructor(
     )
 
     companion object {
-        /** Does nothing if [sourceFile] doesn't belong to a module. Must be called on the UI thread. */
-        fun generate(project: Project, sourceFile: VirtualFile) {
+        /**
+         * Does nothing if [sourceFile] doesn't belong to a module. Must be called on the UI thread.
+         *
+         * @param build builds the module even if the class files of the last build are up to date,
+         *              e.g. because a change of another file affects them
+         * @param onResult called on the UI thread, shows the code by default
+         */
+        fun generate(project: Project, sourceFile: VirtualFile, apiLevel: Int = ApiLevels.selected, build: Boolean = false,
+                     onResult: (SmaliVirtualFile) -> Unit = { SmaliViewer.open(project, it) }) {
             val module = ProjectRootManager.getInstance(project).fileIndex.getModuleForFile(sourceFile) ?: return
             val document = FileDocumentManager.getInstance().getDocument(sourceFile) ?: return
-            // the build saves the file as well, which may change its text, e.g. strip trailing spaces
+            // saving makes unsaved changes outdate the class files, and the build would save the file anyway,
+            // which may change its text, e.g. strip trailing spaces
             FileDocumentManager.getInstance().saveDocument(document)
-            SmaliGenerator(project, module, sourceFile, document.text).run()
+            val generator = SmaliGenerator(project, module, sourceFile, document.text, apiLevel, onResult)
+            if (build) generator.build() else generator.convertInBackground(buildIfOutdated = true)
         }
 
         private val LOG = Logger.getInstance(SmaliGenerator::class.java)

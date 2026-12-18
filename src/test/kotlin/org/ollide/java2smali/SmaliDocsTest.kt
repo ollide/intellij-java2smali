@@ -43,7 +43,7 @@ class SmaliDocsTest {
 
     private val lambda = ".class final synthetic Lcom/example/Foo$0;\n.implements Ljava/lang/Runnable;\n.source \"D8$\$SyntheticClass\""
     private val model = SmaliModel(listOf(SmaliClass("Foo", main), SmaliClass("Foo$0", lambda)), "Foo.java", 10)
-    private val docs = SmaliDocs(model, "Foo.java")
+    private val docs = SmaliDocs(model, "Foo.java", ApiLevels.DEFAULT)
 
     /** The documentation of [token] in the [occurrence] of the line with the code [line]. */
     private fun at(line: String, token: String, occurrence: Int = 0): SmaliDocs.Doc? {

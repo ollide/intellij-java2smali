@@ -1,6 +1,9 @@
 package org.ollide.java2smali
 
+import com.intellij.openapi.actionSystem.ActionManager
+import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.codeInsight.folding.CodeFoldingManager
+import com.intellij.diff.contents.DocumentContent
 import com.intellij.lang.documentation.ide.IdeDocumentationTargetProvider
 import com.intellij.ide.structureView.TreeBasedStructureViewBuilder
 import com.intellij.ide.util.treeView.smartTree.TreeElement
@@ -22,6 +25,9 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiField
 import com.intellij.psi.PsiMethod
 import com.intellij.testFramework.PsiTestUtil
+import com.intellij.ui.EditorNotificationPanel
+import com.intellij.ui.HyperlinkLabel
+import com.intellij.util.ui.UIUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import java.awt.Font
 import java.nio.file.Path
@@ -56,6 +62,17 @@ class IdeIntegrationTest : BasePlatformTestCase() {
         }
     }
 
+    fun `test action is in the view menu and the context menus`() {
+        val actionManager = ActionManager.getInstance()
+        val action = actionManager.getAction("generateSmaliCode")
+        assertEquals("Show Smali", action.templateText)
+        for (groupId in listOf("QuickActions", "EditorPopupMenu", "ProjectViewPopupMenu")) {
+            // the groups may contain stubs of the actions, so compare the ids
+            val ids = (actionManager.getAction(groupId) as DefaultActionGroup).getChildActionsOrStubs().map { actionManager.getId(it) }
+            assertTrue("$groupId: $ids", "generateSmaliCode" in ids)
+        }
+    }
+
     fun `test viewer is read-only and has a banner`() {
         val source = myFixture.configureByText("Foo.java", "class Foo {}").virtualFile
         val smali = SmaliVirtualFile(source, "class Foo {}", listOf(SmaliClass("Foo", "first"), SmaliClass("Foo\$Bar", "second")))
@@ -66,6 +83,49 @@ class IdeIntegrationTest : BasePlatformTestCase() {
         assertNotNull(SmaliNotificationProvider().collectNotificationData(project, smali))
         assertNull(SmaliNotificationProvider().collectNotificationData(project, source))
     }
+
+    fun `test banner shows the origin of the code`() {
+        val source = myFixture.configureByText("Foo.java", "class Foo {}").virtualFile
+        val smali = SmaliVirtualFile(source, "class Foo {}", listOf(SmaliClass("Foo", "first"), SmaliClass("Foo\$Bar", "second")), 24)
+
+        val banner = banner(smali)
+        assertEquals("Generated from Foo.java (2 classes)", banner.text)
+        assertEquals(listOf("API 24", "Compare…", "Show in tab", "Save to directory…"), links(banner))
+    }
+
+    fun `test banner of changed source offers to show the changes`() {
+        val source = myFixture.configureByText("Foo.java", "class Foo { int a; }").virtualFile
+        val smali = SmaliVirtualFile(source, "class Foo {}", listOf(SmaliClass("Foo", "first")), 24)
+
+        val banner = banner(smali)
+        assertEquals("Foo.java has changed", banner.text)
+        // comparing with another API level would mix up both changes
+        assertEquals(listOf("Regenerate", "Show changes", "API 24", "Show in tab", "Save to directory…"), links(banner))
+    }
+
+    fun `test comparison shows both versions`() {
+        val source = myFixture.configureByText("Foo.java", "class Foo {}").virtualFile
+        val left = SmaliVirtualFile(source, "class Foo {}", listOf(SmaliClass("Foo", "left")), 21)
+        val right = SmaliVirtualFile(source, "class Foo {}", listOf(SmaliClass("Foo", "right")), 24)
+
+        val request = SmaliCompare.createRequest(project, "Foo.smali: API 21 vs API 24", left to "API 21", right to "API 24")
+        assertEquals("Foo.smali: API 21 vs API 24", request.title)
+        assertEquals(listOf("API 21", "API 24"), request.contentTitles)
+        assertEquals(listOf("left", "right"), request.contents.map { (it as DocumentContent).document.text })
+        assertEquals(left.fileType, (request.contents.first() as DocumentContent).contentType)
+    }
+
+    private fun banner(smali: SmaliVirtualFile): EditorNotificationPanel {
+        myFixture.openFileInEditor(smali)
+        try {
+            return SmaliNotificationProvider().collectNotificationData(project, smali)!!
+                    .apply(FileEditorManager.getInstance(project).getSelectedEditor(smali)!!) as EditorNotificationPanel
+        } finally {
+            FileEditorManager.getInstance(project).closeFile(smali)
+        }
+    }
+
+    private fun links(banner: EditorNotificationPanel) = UIUtil.findComponentsOfType(banner, HyperlinkLabel::class.java).map { it.text }
 
     fun `test classes are separated and collapsible`() {
         val source = myFixture.configureByText("Foo.java", "class Foo {}").virtualFile

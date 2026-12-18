@@ -12,7 +12,7 @@ class SmaliDocumentationProvider : DocumentationTargetProvider {
 
     override fun documentationTargets(file: PsiFile, offset: Int): List<DocumentationTarget> {
         val smali = file.viewProvider.virtualFile as? SmaliVirtualFile ?: return emptyList()
-        val doc = SmaliDocs(smali.model, smali.sourceFile.name).find(offset) ?: return emptyList()
+        val doc = SmaliDocs(smali.model, smali.sourceFile.name, smali.apiLevel).find(offset) ?: return emptyList()
         return listOf(SmaliDocumentationTarget(doc))
     }
 

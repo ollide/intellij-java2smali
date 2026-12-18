@@ -10,12 +10,14 @@ Have you ever compiled and packaged a dummy Android application just to grab som
 ## Usage ##
 
 1. create or open a Java or Kotlin source file with your desired functionality
-2. click 'Build' and 'Compile to smali'
-3. wait while IDEA's indicating the compilation process
+2. click 'View' and 'Show Smali', or right-click the file in the editor or the project view
+3. if the file has changed since the last build, wait while the IDE compiles it
 4. the smali code of all classes in the file is opened in a read-only editor next to the source, moving the caret highlights the matching code on the other side
 5. hover over instructions, registers or types to see what they mean
 6. Ctrl/Cmd+click on classes, methods, fields or labels to jump to them, open the structure view for an overview
-7. optional: click 'Save to directory…' to save it, one `.smali` file per class
+7. click the API level in the banner (e.g. 'API 21') to see the code D8 creates for another minimum API level, or 'Compare…' to see the differences side by side
+8. after changing the source, click 'Show changes' to see what the change did to the smali code
+9. optional: click 'Save to directory…' to save it, one `.smali` file per class
 
 <img src="img/plugin_usage2.gif" alt="java2smali usage gif" width="555">
 

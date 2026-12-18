@@ -15,6 +15,10 @@
       The smali code is opened next to the source, moving the caret highlights the matching code on the other side<br>
       Hover over instructions, registers, types and more to see what they mean<br>
       Ctrl/Cmd+click on classes, methods, fields and labels, highlighting of registers and a structure view<br>
+      'Compile to Smali' is now 'Show Smali' in the View menu and the editor's and project view's context menus.
+      It uses the classes of the last build if the file hasn't changed since, which shows the code without waiting for a build<br>
+      Choose the minimum API level (21 to 37) D8 compiles for<br>
+      Compare the code of two API levels, or before and after a change of the source, in the diff view<br>
       Support for Kotlin files with top-level functions, files with several classes and @file:JvmName<br>
       Replaced dx with D8 to support current Java versions<br>
       Failures are now shown as notifications, the conversion no longer blocks the IDE<br>
@@ -66,9 +70,12 @@
   <depends>com.intellij.modules.java</depends>
 
   <actions>
-      <action id="generateSmaliCode" class="org.ollide.java2smali.GenerateAction" text="Compile to Smali"
-              description="Shows a smali version of this file">
-          <add-to-group group-id="BuildMenu" anchor="after" relative-to-action="Compile"/>
+      <action id="generateSmaliCode" class="org.ollide.java2smali.GenerateAction" text="Show Smali"
+              description="Shows the smali code of this file, compiles it first if needed">
+          <!-- beside View | Show Bytecode, which is anchored to Quick Documentation as well; it's in a plugin that can be disabled -->
+          <add-to-group group-id="QuickActions" anchor="after" relative-to-action="QuickJavaDoc"/>
+          <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+          <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
       </action>
   </actions>
 
