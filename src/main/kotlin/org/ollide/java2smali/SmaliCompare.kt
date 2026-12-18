@@ -20,15 +20,6 @@ object SmaliCompare {
         }
     }
 
-    /** Regenerates [file] after its source has changed and shows what the change did to the smali code. */
-    fun showChanges(project: Project, file: SmaliVirtualFile) {
-        SmaliGenerator.generate(project, file.sourceFile, file.apiLevel) { changed ->
-            SmaliViewer.open(project, changed)
-            show(project, createRequest(project, "${file.name}: before and after changing ${file.sourceFile.name}",
-                    file to "Before", changed to "After"))
-        }
-    }
-
     /**
      * Shows the change from version `step - 1` to version [step] of the [SmaliHistory];
      * the arrows of the diff view step through the other changes.

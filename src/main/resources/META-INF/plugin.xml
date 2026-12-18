@@ -18,7 +18,7 @@
       'Compile to Smali' is now 'Show Smali' in the View menu and the editor's and project view's context menus.
       It uses the classes of the last build if the file hasn't changed since, which shows the code without waiting for a build<br>
       Choose the minimum API level (21 to 37) D8 compiles for<br>
-      Compare the code of two API levels, or before and after a change of the source, in the diff view<br>
+      Compare the code of two API levels in the diff view<br>
       A history of the code to step through what each change did<br>
       Support for Kotlin files with top-level functions, files with several classes and @file:JvmName<br>
       Replaced dx with D8 to support current Java versions<br>
@@ -78,6 +78,23 @@
           <add-to-group group-id="EditorPopupMenu" anchor="last"/>
           <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
       </action>
+
+      <!-- in the context menu of the smali editor and the "⋮" menu of its banner -->
+      <group id="java2smali.SmaliEditorActions">
+          <separator/>
+          <action id="java2smali.ChangeApiLevel" class="org.ollide.java2smali.ChangeApiLevelAction" text="Change Minimum API Level…"
+                  description="Shows the smali code for another minimum Android API level"/>
+          <action id="java2smali.CompareApiLevels" class="org.ollide.java2smali.CompareApiLevelsAction" text="Compare with Another API Level…"
+                  description="Shows the differences to the smali code for another minimum API level"/>
+          <action id="java2smali.History" class="org.ollide.java2smali.HistoryAction" text="Smali History…"
+                  description="Shows what each change did to the smali code since the IDE started"/>
+          <separator/>
+          <action id="java2smali.ToggleSideBySide" class="org.ollide.java2smali.ToggleSideBySideAction" text="Show in Tab"
+                  description="Switches between showing the smali code beside the source and in a tab"/>
+          <action id="java2smali.SaveToDirectory" class="org.ollide.java2smali.SaveToDirectoryAction" text="Save Smali to Directory…"
+                  description="Saves the smali code, one .smali file per class"/>
+          <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+      </group>
   </actions>
 
   <extensions defaultExtensionNs="com.intellij">

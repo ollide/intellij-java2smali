@@ -2,11 +2,14 @@ package org.ollide.java2smali
 
 import com.intellij.codeInsight.actions.ReaderModeMatcher
 import com.intellij.codeInsight.actions.ReaderModeProvider
+import com.intellij.icons.AllIcons
 import com.intellij.ide.util.PropertiesComponent
+import com.intellij.openapi.actionSystem.ActionGroup
+import com.intellij.openapi.actionSystem.ActionManager
+import com.intellij.openapi.actionSystem.CommonDataKeys
+import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.editor.Editor
-import com.intellij.openapi.fileChooser.FileChooser
-import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditor
 import com.intellij.openapi.fileEditor.ex.FileEditorManagerEx
@@ -14,21 +17,21 @@ import com.intellij.openapi.fileTypes.FileType
 import com.intellij.openapi.fileTypes.FileTypeManager
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.ui.MessageDialogBuilder
-import com.intellij.openapi.ui.Messages
-import com.intellij.openapi.ui.popup.JBPopupFactory
-import com.intellij.openapi.ui.popup.PopupStep
-import com.intellij.openapi.ui.popup.util.BaseListPopupStep
+import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.testFramework.LightVirtualFile
+import com.intellij.ui.ClickListener
 import com.intellij.ui.EditorNotificationPanel
 import com.intellij.ui.EditorNotificationProvider
-import com.intellij.ui.HyperlinkLabel
+import com.intellij.ui.components.DropDownLink
+import java.awt.Cursor
+import java.awt.event.MouseEvent
 import java.io.IOException
 import java.util.function.Function
 import javax.swing.JComponent
+import javax.swing.JLabel
 import javax.swing.SwingConstants
 
 /**
@@ -143,95 +146,76 @@ class SmaliReaderModeMatcher : ReaderModeMatcher {
             if (file is SmaliVirtualFile) false else null
 }
 
-/** Adds a banner to the smali editor which tells where the code comes from and allows changing and saving it. */
+/**
+ * Adds a banner to the smali editor which tells where the code comes from. It offers the API level, or regenerating
+ * after the source has changed; the other actions are in its "⋮" menu and the editor's context menu.
+ */
 class SmaliNotificationProvider : EditorNotificationProvider, DumbAware {
 
     override fun collectNotificationData(project: Project, file: VirtualFile): Function<in FileEditor, out JComponent?>? {
         if (file !is SmaliVirtualFile) return null
         return Function { editor ->
             val isStale = file.isStale
-            val status = if (isStale) EditorNotificationPanel.Status.Warning else EditorNotificationPanel.Status.Info
-            EditorNotificationPanel(editor, status).apply {
+            SmaliBanner(editor, if (isStale) EditorNotificationPanel.Status.Warning else EditorNotificationPanel.Status.Info).apply {
                 val classes = if (file.smaliClasses.size > 1) " (${file.smaliClasses.size} classes)" else ""
-                text = if (isStale) "${file.sourceFile.name} has changed"
-                else "Generated from ${file.sourceFile.name}$classes"
+                text = if (isStale) "${file.sourceFile.name} has changed" else "Generated from ${file.sourceFile.name}$classes"
                 if (isStale && file.sourceFile.isValid) {
                     createActionLabel("Regenerate") { SmaliGenerator.generate(project, file.sourceFile, file.apiLevel, build = true) }
-                    createActionLabel("Show changes") { SmaliCompare.showChanges(project, file) }
+                } else if (file.sourceFile.isValid) {
+                    addDropDownLink("API ${file.apiLevel}", "Generated for ${ApiLevels.of(file.apiLevel)}. Click to change the minimum API level.") {
+                        ChangeApiLevelAction.createPopup(project, file)
+                    }
                 }
-                // the level is a link, as the text gets cut off when the editor is narrow
-                if (file.sourceFile.isValid) {
-                    lateinit var level: HyperlinkLabel
-                    level = createActionLabel("API ${file.apiLevel}") { chooseApiLevel(project, file, level) }
-                    level.toolTipText = "Generated for ${ApiLevels.of(file.apiLevel)}. Click to change the minimum API level."
-                }
-                // comparing a changed source with another level would mix both changes
-                if (!isStale && file.sourceFile.isValid) {
-                    lateinit var compare: HyperlinkLabel
-                    compare = createActionLabel("Compare…") { chooseComparison(project, file, compare) }
-                    compare.toolTipText = "Compare with the code for another API level"
-                }
-                if (SmaliHistory.getInstance(project).versions(file.sourceFile).size > 1) {
-                    lateinit var history: HyperlinkLabel
-                    history = createActionLabel("History") { chooseHistoryStep(project, file, history) }
-                    history.toolTipText = "See what each change did to the code since the IDE started"
-                }
-                createActionLabel(if (SmaliViewer.isSideBySide) "Show in tab" else "Show beside source") {
-                    SmaliViewer.toggleSideBySide(project, file)
-                }
-                createActionLabel("Save to directory…") { save(project, file) }
+                setMoreActions { anchor -> showMoreActions(project, file, anchor) }
             }
         }
     }
 
-    /** The chosen level is used for later conversions as well. */
-    private fun chooseApiLevel(project: Project, file: SmaliVirtualFile, label: HyperlinkLabel) =
-            showApiLevels(label, "Minimum API Level", ApiLevels.ALL, ApiLevels.of(file.apiLevel)) {
-                ApiLevels.selected = it.level
-                SmaliGenerator.generate(project, file.sourceFile, it.level)
+    /** A menu like the context menu, which shows unavailable actions disabled, unlike a list popup which looks clickable throughout */
+    private fun showMoreActions(project: Project, file: SmaliVirtualFile, anchor: JComponent) {
+        val group = ActionManager.getInstance().getAction(EDITOR_ACTIONS) as ActionGroup
+        val context = SimpleDataContext.builder()
+                .add(CommonDataKeys.PROJECT, project)
+                .add(CommonDataKeys.VIRTUAL_FILE, file)
+                .add(SmaliEditorAction.POPUP_ANCHOR, anchor)
+                .build()
+        val menu = ActionManager.getInstance().createActionPopupMenu(PLACE, group)
+        menu.setDataContext { context }
+        menu.component.show(anchor, 0, anchor.height)
+    }
+
+    private companion object {
+        /** Declared in plugin.xml */
+        const val EDITOR_ACTIONS = "java2smali.SmaliEditorActions"
+        const val PLACE = "SmaliEditorBanner"
+    }
+}
+
+/** A banner with a drop-down link, which can be clicked including its arrow, and an icon for a menu at its end. */
+class SmaliBanner(editor: FileEditor, status: Status) : EditorNotificationPanel(editor, status) {
+
+    /** Added like the links of [createActionLabel] */
+    fun addDropDownLink(text: String, toolTip: String, popup: () -> JBPopup) {
+        myLinksPanel.add(DropDownLink(text) { popup() }.apply { toolTipText = toolTip })
+    }
+
+    /** Uses the icon at the end of the banner, which the IDE's banners use for their settings */
+    fun setMoreActions(onClick: (JComponent) -> Unit) {
+        myGearLabel.icon = AllIcons.Actions.More
+        myGearLabel.toolTipText = MORE_ACTIONS
+        myGearLabel.cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+        object : ClickListener() {
+            override fun onClick(event: MouseEvent, clickCount: Int): Boolean {
+                onClick(myGearLabel)
+                return true
             }
-
-    private fun chooseComparison(project: Project, file: SmaliVirtualFile, label: HyperlinkLabel) {
-        val levels = ApiLevels.ALL.filter { it.level != file.apiLevel }
-        showApiLevels(label, "Compare with", levels, levels.firstOrNull { it.level > file.apiLevel }) {
-            SmaliCompare.compareApiLevels(project, file, it.level)
-        }
+        }.installOn(myGearLabel)
     }
 
-    /** Lists the changes, newest first; the diff view shows the chosen one and steps through the others. */
-    private fun chooseHistoryStep(project: Project, file: SmaliVirtualFile, label: HyperlinkLabel) {
-        val versions = SmaliHistory.getInstance(project).versions(file.sourceFile)
-        val steps = (versions.size - 1 downTo 1).toList()
-        val step = object : BaseListPopupStep<Int>("Changes of ${file.name}", steps) {
-            override fun getTextFor(value: Int) = "${versions[value].timeText}  ${SmaliHistory.describe(versions[value - 1], versions[value])}"
-            override fun onChosen(selectedValue: Int, finalChoice: Boolean): PopupStep<*>? =
-                    doFinalStep { SmaliCompare.showHistory(project, versions, selectedValue) }
-        }
-        JBPopupFactory.getInstance().createListPopup(step).showUnderneathOf(label)
-    }
+    /** The label of the "⋮" menu, for tests */
+    val moreActionsLabel: JLabel? get() = myGearLabel.takeIf { it.toolTipText == MORE_ACTIONS }
 
-    private fun showApiLevels(label: HyperlinkLabel, title: String, levels: List<ApiLevel>, selected: ApiLevel?, onChosen: (ApiLevel) -> Unit) {
-        val step = object : BaseListPopupStep<ApiLevel>(title, levels) {
-            override fun onChosen(selectedValue: ApiLevel, finalChoice: Boolean): PopupStep<*>? = doFinalStep { onChosen(selectedValue) }
-        }
-        step.defaultOptionIndex = maxOf(0, levels.indexOf(selected))
-        JBPopupFactory.getInstance().createListPopup(step).showUnderneathOf(label)
-    }
-
-    private fun save(project: Project, file: SmaliVirtualFile) {
-        val descriptor = FileChooserDescriptorFactory.createSingleFolderDescriptor()
-        val directory = FileChooser.chooseFile(descriptor, project, null) ?: return
-
-        val existing = with(SmaliVirtualFile) { file.smaliClasses.map { it.fileName } }.filter { directory.findChild(it) != null }
-        if (existing.isNotEmpty() && !MessageDialogBuilder
-                        .yesNo("Overwrite Files?", "These files already exist:\n" + existing.joinToString("\n"))
-                        .ask(project)) {
-            return
-        }
-        try {
-            file.saveTo(directory)
-        } catch (e: IOException) {
-            Messages.showErrorDialog(project, e.message, "Could Not Save Smali Files")
-        }
+    private companion object {
+        const val MORE_ACTIONS = "More actions"
     }
 }

@@ -7,8 +7,11 @@ import com.intellij.ide.util.treeView.smartTree.TreeElement
 import com.intellij.lang.LanguageStructureViewBuilder
 import com.intellij.lang.documentation.ide.IdeDocumentationTargetProvider
 import com.intellij.openapi.actionSystem.ActionManager
+import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.actionSystem.IdeActions
+import com.intellij.openapi.actionSystem.Presentation
+import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.LogicalPosition
@@ -25,9 +28,11 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiField
 import com.intellij.psi.PsiMethod
 import com.intellij.testFramework.PsiTestUtil
+import com.intellij.testFramework.TestActionEvent
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.ui.EditorNotificationPanel
 import com.intellij.ui.HyperlinkLabel
+import com.intellij.ui.components.DropDownLink
 import com.intellij.util.ui.UIUtil
 import java.awt.Font
 import java.nio.file.Path
@@ -67,11 +72,12 @@ class IdeIntegrationTest : BasePlatformTestCase() {
         val actionManager = ActionManager.getInstance()
         val action = actionManager.getAction("generateSmaliCode")
         assertEquals("Show Smali", action.templateText)
+        // the groups may contain stubs of the actions, so compare the ids
+        fun ids(groupId: String) = (actionManager.getAction(groupId) as DefaultActionGroup).getChildActionsOrStubs().map { actionManager.getId(it) }
         for (groupId in listOf("QuickActions", "EditorPopupMenu", "ProjectViewPopupMenu")) {
-            // the groups may contain stubs of the actions, so compare the ids
-            val ids = (actionManager.getAction(groupId) as DefaultActionGroup).getChildActionsOrStubs().map { actionManager.getId(it) }
-            assertTrue("$groupId: $ids", "generateSmaliCode" in ids)
+            assertTrue("$groupId: ${ids(groupId)}", "generateSmaliCode" in ids(groupId))
         }
+        assertTrue("the actions of the smali editor", "java2smali.SmaliEditorActions" in ids("EditorPopupMenu"))
     }
 
     fun `test viewer is read-only and has a banner`() {
@@ -91,17 +97,18 @@ class IdeIntegrationTest : BasePlatformTestCase() {
 
         val banner = banner(smali)
         assertEquals("Generated from Foo.java (2 classes)", banner.text)
-        assertEquals(listOf("API 24", "Compare…", "Show in tab", "Save to directory…"), links(banner))
+        assertEquals(listOf("API 24"), links(banner))
+        assertNotNull("the menu", banner.moreActionsLabel)
     }
 
-    fun `test banner of changed source offers to show the changes`() {
+    fun `test banner of changed source offers to regenerate`() {
         val source = myFixture.configureByText("Foo.java", "class Foo { int a; }").virtualFile
         val smali = SmaliVirtualFile(source, "class Foo {}", listOf(SmaliClass("Foo", "first")), 24)
 
         val banner = banner(smali)
         assertEquals("Foo.java has changed", banner.text)
-        // comparing with another API level would mix up both changes
-        assertEquals(listOf("Regenerate", "Show changes", "API 24", "Show in tab", "Save to directory…"), links(banner))
+        assertEquals(listOf("Regenerate"), links(banner))
+        assertNotNull("the menu", banner.moreActionsLabel)
     }
 
     fun `test comparison shows both versions`() {
@@ -168,15 +175,28 @@ class IdeIntegrationTest : BasePlatformTestCase() {
         assertEquals("14:05:09 · API 24", version(24, foo).label)
     }
 
-    fun `test banner offers the history from the second version`() {
+    fun `test editor actions depend on the state of the code`() {
         val source = myFixture.configureByText("Foo.java", "class Foo {}").virtualFile
+        fun presentation(actionId: String, file: VirtualFile): Presentation {
+            val action = ActionManager.getInstance().getAction(actionId)
+            val context = SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project).add(CommonDataKeys.VIRTUAL_FILE, file).build()
+            return TestActionEvent.createTestEvent(action, context).also { action.update(it) }.presentation
+        }
         val first = SmaliVirtualFile(source, "class Foo {}", listOf(SmaliClass("Foo", "first")), 24)
         SmaliHistory.getInstance(project).record(first)
-        assertFalse("History" in links(banner(first)))
+        assertFalse("a single version has no history", presentation("java2smali.History", first).isEnabled)
+        assertTrue(presentation("java2smali.CompareApiLevels", first).isEnabled)
+        assertEquals("Show in Tab", presentation("java2smali.ToggleSideBySide", first).text)
 
         val second = SmaliVirtualFile(source, "class Foo {}", listOf(SmaliClass("Foo", "second")), 21)
         SmaliHistory.getInstance(project).record(second)
-        assertEquals(listOf("API 21", "Compare…", "History", "Show in tab", "Save to directory…"), links(banner(second)))
+        assertTrue(presentation("java2smali.History", second).isEnabled)
+
+        // comparing with another API level would mix up both changes
+        val stale = SmaliVirtualFile(source, "class Foo { int a; }", listOf(SmaliClass("Foo", "stale")), 24)
+        assertFalse(presentation("java2smali.CompareApiLevels", stale).isEnabled)
+
+        assertFalse("only for smali code", presentation("java2smali.SaveToDirectory", source).isVisible)
     }
 
     fun `test history diff has a step per change`() {
@@ -191,17 +211,18 @@ class IdeIntegrationTest : BasePlatformTestCase() {
         assertEquals(listOf("second", "third"), requests[1].contents.map { (it as DocumentContent).document.text })
     }
 
-    private fun banner(smali: SmaliVirtualFile): EditorNotificationPanel {
+    private fun banner(smali: SmaliVirtualFile): SmaliBanner {
         myFixture.openFileInEditor(smali)
         try {
             return SmaliNotificationProvider().collectNotificationData(project, smali)!!
-                    .apply(FileEditorManager.getInstance(project).getSelectedEditor(smali)!!) as EditorNotificationPanel
+                    .apply(FileEditorManager.getInstance(project).getSelectedEditor(smali)!!) as SmaliBanner
         } finally {
             FileEditorManager.getInstance(project).closeFile(smali)
         }
     }
 
-    private fun links(banner: EditorNotificationPanel) = UIUtil.findComponentsOfType(banner, HyperlinkLabel::class.java).map { it.text }
+    private fun links(banner: EditorNotificationPanel) = UIUtil.findComponentsOfType(banner, HyperlinkLabel::class.java).map { it.text } +
+            UIUtil.findComponentsOfType(banner, DropDownLink::class.java).map { it.text }
 
     fun `test classes are separated and collapsible`() {
         val source = myFixture.configureByText("Foo.java", "class Foo {}").virtualFile

@@ -31,7 +31,7 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Starts a real IDE with the built plugin, converts a Java file and checks the smali viewer:
- * the side-by-side editor, the banner, hover docs, navigation, the structure popup, changing the API level and comparing,
+ * the side-by-side editor, the banner and its menu, hover docs, navigation, the structure popup, changing the API level and comparing,
  * that the module is only built again after the source has changed, and the history.
  * Run with `./gradlew testUi`. The detailed behavior is tested in the headless tests.
  */
@@ -74,7 +74,7 @@ class SmaliViewerUiTest {
                         assertTrue(smali.text.contains(".method public greet(Ljava/lang/String;)Ljava/lang/String;"), smali.text)
                         assertTrue(!cast(smali.editor.getVirtualFile(), WritableFile::class).isWritable(), "the smali file is read-only")
                         assertTrue(editor("Hello.java").isVisible(), "the source stays visible")
-                        waitContainsText("Save to directory…", timeout = 15.seconds)
+                        waitContainsText("API 24", timeout = 15.seconds)
                         // the IDE's reader mode is for read-only code you might want to edit, not for generated code
                         assertTrue(!hasSubtext("Reader Mode"), "the smali editor is not in reader mode")
 
@@ -96,9 +96,9 @@ class SmaliViewerUiTest {
                         // a method reference jumps to the source
                         smali.moveCaretToOffset(text.indexOf("greet(") + 1)
                         invokeAction("GotoDeclaration", component = smali.component)
+                        // not checking the focus, which depends on the OS, e.g. when another window is active
                         waitFor("the caret in the source method", timeout = 15.seconds) {
-                            val java = editor("Hello.java")
-                            java.hasFocus() && java.editor.getCaretModel().getLogicalPosition().getLine() == 5
+                            editor("Hello.java").editor.getCaretModel().getLogicalPosition().getLine() == 5
                         }
 
                         // the structure popup lists the members
@@ -106,28 +106,29 @@ class SmaliViewerUiTest {
                         waitForPopup("greet")
 
                         // another API level regenerates the code
-                        clickLink("API 24")
+                        clickDropDownLink("API 24")
                         chooseApiLevel("Minimum API Level", 21)
                         waitFor("the code for API 21", timeout = 2.minutes) { x { byVisibleText("API 21") }.present() }
                         assertTrue(builds() == 1, "the unchanged source is not built again")
 
-                        // two API levels are compared in the diff view
-                        clickLink("Compare…")
+                        // two API levels are compared in the diff view; the action of the banner's "⋮" menu and the context menu,
+                        // run directly, as the icon of the menu only reacts to the mouse
+                        invokeAction("java2smali.CompareApiLevels", component = editor("Hello.smali").component)
                         chooseApiLevel("Compare with", 24)
                         waitForDiffWindow("Hello.smali: API 21 vs API 24", "API 21 · Android 5.0", "API 24 · Android 7.0")
 
-                        // after a change of the source, the diff view shows what it did to the smali code
+                        // after a change of the source, the banner offers to regenerate the code
                         openFile("src/com/example/Hello.java")
                         val java = editor("Hello.java")
                         java.text = java.text.replace("\"Hello \"", "\"Hi \"")
-                        clickLink("Show changes")
-                        waitForDiffWindow("Hello.smali: before and after changing Hello.java", "Before", "After")
-                        waitFor("the regenerated code", timeout = 15.seconds) { x { byVisibleText("Show changes") }.notPresent() }
-                        assertTrue(editors().filter { it.fileName == "Hello.smali" }.any { "const-string v1, \"Hi \"" in it.text }, "the regenerated code")
+                        clickLink("Regenerate")
+                        waitFor("the regenerated code", timeout = 2.minutes) {
+                            editors().filter { it.fileName == "Hello.smali" }.any { "const-string v1, \"Hi \"" in it.text }
+                        }
                         assertTrue(builds() == 2, "the changed source is built")
 
-                        // the history lists the changes, newest first
-                        clickLink("History")
+                        // the history lists what each change did, newest first
+                        invokeAction("java2smali.History", component = editor("Hello.smali").component)
                         chooseItem("Changes of Hello.smali") { 0 }
                         waitForDiffWindow("Hello.smali: greet(): +1 −1", "· API 21")
                     }
@@ -158,6 +159,12 @@ class SmaliViewerUiTest {
         val link = x { byVisibleText(text) }
         waitFor("the link '$text'", timeout = 15.seconds) { link.present() }
         onEdt { cast(link.component, HyperlinkLabelRef::class).doClick() }
+    }
+
+    private fun Finder.clickDropDownLink(text: String) {
+        val link = x { byVisibleText(text) }
+        waitFor("the drop-down link '$text'", timeout = 15.seconds) { link.present() }
+        onEdt { cast(link.component, ButtonRef::class).doClick() }
     }
 
     // the driver reads the items cut off, e.g. "API 24 · Android ..."
@@ -237,6 +244,11 @@ private interface WritableFile {
 
 @Remote("com.intellij.ui.HyperlinkLabel")
 private interface HyperlinkLabelRef {
+    fun doClick()
+}
+
+@Remote("javax.swing.AbstractButton")
+private interface ButtonRef {
     fun doClick()
 }
 
