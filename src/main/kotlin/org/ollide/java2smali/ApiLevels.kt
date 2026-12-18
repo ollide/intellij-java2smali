@@ -18,7 +18,8 @@ object ApiLevels {
             29 to "10", 30 to "11", 31 to "12", 32 to "12L", 33 to "13", 34 to "14", 35 to "15", 36 to "16", 37 to "17",
     ).map { (level, version) -> ApiLevel(level, version) }
 
-    const val DEFAULT = 21
+    /** Android 7.0, the first to support default methods, so D8 doesn't add helper classes for them */
+    const val DEFAULT = 24
 
     private const val PROPERTY = "java2smali.apiLevel"
 

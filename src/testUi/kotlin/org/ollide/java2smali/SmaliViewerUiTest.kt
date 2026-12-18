@@ -106,15 +106,15 @@ class SmaliViewerUiTest {
                         waitForPopup("greet")
 
                         // another API level regenerates the code
-                        clickLink("API 21")
-                        chooseApiLevel("Minimum API Level", 24)
-                        waitFor("the code for API 24", timeout = 2.minutes) { x { byVisibleText("API 24") }.present() }
+                        clickLink("API 24")
+                        chooseApiLevel("Minimum API Level", 21)
+                        waitFor("the code for API 21", timeout = 2.minutes) { x { byVisibleText("API 21") }.present() }
                         assertTrue(builds() == 1, "the unchanged source is not built again")
 
                         // two API levels are compared in the diff view
                         clickLink("Compare…")
-                        chooseApiLevel("Compare with", 21)
-                        waitForDiffWindow("Hello.smali: API 24 vs API 21", "API 24 · Android 7.0", "API 21 · Android 5.0")
+                        chooseApiLevel("Compare with", 24)
+                        waitForDiffWindow("Hello.smali: API 21 vs API 24", "API 21 · Android 5.0", "API 24 · Android 7.0")
 
                         // after a change of the source, the diff view shows what it did to the smali code
                         openFile("src/com/example/Hello.java")

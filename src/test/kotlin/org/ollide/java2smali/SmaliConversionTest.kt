@@ -57,7 +57,8 @@ class SmaliConversionTest {
 
     @Test
     fun `referenced classes are resolved on the classpath`() {
-        val smali = convert("samples.HelloDefaultMethod").single().text
+        // below API 24, D8 copies the default method into the class, which needs the interface
+        val smali = convert("samples.HelloDefaultMethod", apiLevel = 21).single().text
 
         assertTrue(smali, smali.contains(".method public synthetic greet()Ljava/lang/String;")
                 || smali.contains(".method public bridge synthetic greet()Ljava/lang/String;"))
