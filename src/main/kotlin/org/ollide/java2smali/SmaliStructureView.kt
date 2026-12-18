@@ -79,12 +79,12 @@ class SmaliTreeElement private constructor(
         }
 
         private fun methodText(member: SmaliModel.Member): String {
-            val parameters = SmaliDocs.parseDescriptors(member.descriptor.substringAfter('(').substringBefore(')'))
+            val parameters = SmaliTypes.parseDescriptors(member.descriptor.substringAfter('(').substringBefore(')'))
             val returnType = member.descriptor.substringAfter(')')
             return "${member.name}(${parameters.joinToString { shortName(it) }}): ${shortName(returnType)}"
         }
 
-        private fun shortName(descriptor: String) = SmaliDocs.javaName(descriptor).substringAfterLast('.')
+        private fun shortName(descriptor: String) = SmaliTypes.simpleName(descriptor)
 
         private fun presentation(text: String, location: String?, icon: Icon?) = PresentationData(text, location, icon, null)
     }

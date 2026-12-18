@@ -42,7 +42,7 @@ sealed interface SmaliReference {
             return when (token.type) {
                 SmaliTokenType.TYPE -> {
                     var position = token.start
-                    SmaliDocs.parseDescriptors(tokenText).firstNotNullOfOrNull { descriptor ->
+                    SmaliTypes.parseDescriptors(tokenText).firstNotNullOfOrNull { descriptor ->
                         val element = descriptor.trimStart('[')
                         val isAtOffset = offset < position + descriptor.length
                         position += descriptor.length
@@ -118,8 +118,8 @@ object SmaliNavigation {
             "<init>" -> psiClass.constructors.toList()
             else -> psiClass.findMethodsByName(reference.name, true).toList()
         }
-        val parameters = SmaliDocs.parseDescriptors(reference.signature.substringAfter('(').substringBefore(')'))
-                .map { simpleName(SmaliDocs.javaName(it)) }
+        val parameters = SmaliTypes.parseDescriptors(reference.signature.substringAfter('(').substringBefore(')'))
+                .map { simpleName(SmaliTypes.javaName(it)) }
         val sameCount = candidates.filter { it.parameterList.parametersCount == parameters.size }
         // the exact signature doesn't match if types can't be resolved, e.g. without a JDK
         return candidates.firstOrNull { ClassUtil.getAsmMethodSignature(it) == reference.signature }
@@ -139,7 +139,7 @@ object SmaliNavigation {
         val reference = SmaliReference.at(model, offset) ?: return emptyList()
         val method = model.memberAt(offset)?.takeIf { it.kind == SmaliModel.MemberKind.METHOD } ?: return emptyList()
         val names = when (reference) {
-            is SmaliReference.Register -> setOfNotNull(reference.name, SmaliDocs.aliasOf(model.text, offset, reference.name))
+            is SmaliReference.Register -> setOfNotNull(reference.name, SmaliMethod.at(model, offset)?.alias(reference.name))
             is SmaliReference.Label -> setOf(reference.name)
             else -> return emptyList()
         }
