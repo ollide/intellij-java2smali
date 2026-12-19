@@ -61,4 +61,7 @@ intellijPlatform {
 // the IDE of the UI test slows the machine down, which makes the timing of some headless tests unreliable
 tasks.named('testUi') {
     mustRunAfter tasks.named('test')
+    // -PuiTestIde=<path> runs the UI test in an installed IDE, e.g. Android Studio
+    def installedIde = providers.gradleProperty('uiTestIde')
+    if (installedIde.present) systemProperty 'ui.test.ide', installedIde.get()
 }

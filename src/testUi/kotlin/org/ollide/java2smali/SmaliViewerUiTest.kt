@@ -20,6 +20,7 @@ import com.intellij.ide.starter.ide.IdeProductProvider
 import com.intellij.ide.starter.models.TestCase
 import com.intellij.ide.starter.project.LocalProjectInfo
 import com.intellij.ide.starter.runner.Starter
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -34,6 +35,7 @@ import kotlin.time.Duration.Companion.seconds
  * the side-by-side editor, the banner and its menu, hover docs, navigation, the structure popup, changing the API level and comparing,
  * that the module is only built again after the source has changed, and the history.
  * Run with `./gradlew testUi`. The detailed behavior is tested in the headless tests.
+ * With `-PuiTestIde=<path>`, [AndroidStudioUiTest] runs instead.
  */
 class SmaliViewerUiTest {
 
@@ -42,6 +44,7 @@ class SmaliViewerUiTest {
 
     @Test
     fun `convert a java file and use the smali viewer`() {
+        assumeTrue(System.getProperty("ui.test.ide") == null, "runs in IntelliJ IDEA")
         createProject()
         val context = Starter.newContext("smaliViewer", TestCase(IdeProductProvider.IC, LocalProjectInfo(projectDir))
                 .withVersion(checkNotNull(System.getProperty("ide.test.version")) { "run with ./gradlew testUi" }))
