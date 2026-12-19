@@ -4,12 +4,14 @@ import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.diagnostic.Logger
+import com.intellij.openapi.editor.Document
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.module.Module
 import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.progress.Task
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectRootManager
+import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiClassOwner
 import com.intellij.psi.PsiManager
@@ -140,12 +142,23 @@ class SmaliGenerator private constructor(
         fun generate(project: Project, sourceFile: VirtualFile, apiLevel: Int = ApiLevels.selected, build: Boolean = false,
                      onResult: (SmaliVirtualFile) -> Unit = { SmaliViewer.open(project, it) }) {
             val module = ProjectRootManager.getInstance(project).fileIndex.getModuleForFile(sourceFile) ?: return
-            val document = FileDocumentManager.getInstance().getDocument(sourceFile) ?: return
-            // saving makes unsaved changes outdate the class files, and the build would save the file anyway,
-            // which may change its text, e.g. strip trailing spaces
-            FileDocumentManager.getInstance().saveDocument(document)
+            val document = savedDocument(sourceFile) ?: return
             val generator = SmaliGenerator(project, module, sourceFile, document.text, apiLevel, onResult)
             if (build) generator.build() else generator.convertInBackground(buildIfOutdated = true)
+        }
+
+        /**
+         * The document of [sourceFile] with the text the build compiles. Must be called on the UI thread, outside of a read action.
+         *
+         * The file is refreshed first: a change on disk the IDE hasn't noticed yet, e.g. by git or another editor, outdates the class files,
+         * but a build by the IDE itself only compiles the changes it knows of. Then saving makes unsaved changes outdate the class files,
+         * and the build would save the file anyway, which may change its text, e.g. strip trailing spaces.
+         */
+        internal fun savedDocument(sourceFile: VirtualFile): Document? {
+            VfsUtil.markDirtyAndRefresh(false, false, false, sourceFile)
+            val document = FileDocumentManager.getInstance().getDocument(sourceFile) ?: return null
+            FileDocumentManager.getInstance().saveDocument(document)
+            return document
         }
 
         private val LOG = Logger.getInstance(SmaliGenerator::class.java)

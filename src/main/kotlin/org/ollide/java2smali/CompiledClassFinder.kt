@@ -24,11 +24,17 @@ object CompiledClassFinder {
     fun getClassNames(file: PsiClassOwner): List<String> =
             file.classes.mapNotNull { ClassUtil.getJVMClassName(it) }.distinct()
 
-    /** Returns the directories [module] is compiled to. Requires a read action. */
+    /**
+     * Returns the directories [module] is compiled to. Requires a read action.
+     * Throws if there are none, e.g. if a Gradle or Maven project isn't synced yet and the file belongs to a module without output.
+     */
     fun getOutputRoots(module: Module, sourceFile: VirtualFile): List<Path> {
         val isTest = ProjectRootManager.getInstance(module.project).fileIndex.isInTestSourceContent(sourceFile)
         val entries = OrderEnumerator.orderEntries(module).withoutSdk().withoutLibraries().withoutDepModules()
-        return (if (isTest) entries else entries.productionOnly()).classes().toPaths()
+        return (if (isTest) entries else entries.productionOnly()).classes().toPaths().ifEmpty {
+            throw SmaliGenerationException("The module '${module.name}' has no output directory for compiled classes. " +
+                    "Sync the project if it is built with Gradle or Maven, or set the output directory in the project structure.")
+        }
     }
 
     /** Returns the output directories and libraries [module] is compiled against. Requires a read action. */

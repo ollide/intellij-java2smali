@@ -17,12 +17,17 @@ import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.LogicalPosition
 import com.intellij.openapi.editor.colors.EditorColors
+import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileTypes.FileTypeManager
 import com.intellij.openapi.fileTypes.UnknownFileType
+import com.intellij.openapi.roots.CompilerModuleExtension
+import com.intellij.openapi.roots.ModuleRootModificationUtil
 import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassOwner
 import com.intellij.psi.PsiElement
@@ -36,7 +41,9 @@ import com.intellij.ui.HyperlinkLabel
 import com.intellij.ui.components.DropDownLink
 import com.intellij.util.ui.UIUtil
 import java.awt.Font
+import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
 import java.time.LocalTime
 
 class IdeIntegrationTest : BasePlatformTestCase() {
@@ -70,6 +77,40 @@ class IdeIntegrationTest : BasePlatformTestCase() {
             assertEquals(listOf(Path.of("/java2smali/out")), CompiledClassFinder.getOutputRoots(module, source))
         } finally {
             PsiTestUtil.setCompilerOutputPath(module, output.url, false)
+        }
+    }
+
+    fun `test module without output root`() {
+        val source = myFixture.configureByText("Foo.java", "class Foo {}").virtualFile
+        val output = myFixture.tempDirFixture.findOrCreateDir("out")
+        ModuleRootModificationUtil.updateModel(module) { model ->
+            model.getModuleExtension(CompilerModuleExtension::class.java).apply {
+                inheritCompilerOutputPath(false)
+                setCompilerOutputPath(null as String?)
+                setCompilerOutputPathForTests(null as String?)
+            }
+        }
+        try {
+            val error = org.junit.Assert.assertThrows(SmaliGenerationException::class.java) { CompiledClassFinder.getOutputRoots(module, source) }
+            assertTrue(error.message, error.message!!.startsWith("The module '${module.name}' has no output directory"))
+        } finally {
+            PsiTestUtil.setCompilerOutputPath(module, output.url, false)
+        }
+    }
+
+    fun `test a change on disk the IDE has not noticed is compiled`() {
+        val path = Files.createTempFile("Changed", ".java").toRealPath()
+        VfsRootAccess.allowRootAccess(testRootDisposable, path.parent.toString())
+        try {
+            Files.writeString(path, "class Changed {}")
+            val file = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(path)!!
+            assertEquals("class Changed {}", FileDocumentManager.getInstance().getDocument(file)!!.text)
+            // e.g. by git, without an event of the file watcher
+            Files.writeString(path, "class Changed { int x; }")
+            Files.setLastModifiedTime(path, FileTime.fromMillis(System.currentTimeMillis() + 2000))
+            assertEquals("class Changed { int x; }", SmaliGenerator.savedDocument(file)!!.text)
+        } finally {
+            Files.delete(path)
         }
     }
 
