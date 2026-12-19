@@ -51,6 +51,11 @@ class KotlinMetadataTest {
         assertEquals("data class Pair<out A, out B>(val first: A, val second: B) : Serializable", KotlinSyntax.classDeclaration(pair))
         val suspended = classes.method("Lkotlin/coroutines/intrinsics/IntrinsicsKt;", "getCOROUTINE_SUSPENDED", "()Ljava/lang/Object;") as KotlinMember.Getter
         assertEquals("val COROUTINE_SUSPENDED: Any", KotlinSyntax.property(suspended.property))
+        // the metadata keeps a suspend function type as Function1<Continuation<T>, Any?>
+        val createCoroutine = classes.method("Lkotlin/coroutines/ContinuationKt;", "createCoroutine",
+                "(Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Lkotlin/coroutines/Continuation;") as KotlinMember.Function
+        assertEquals("fun <T> (suspend () -> T).createCoroutine(completion: Continuation<T>): Continuation<Unit>",
+                KotlinSyntax.function(createCoroutine.function))
         assertTrue(classes.isJava("Lkotlin/jvm/internal/Intrinsics;"))
     }
 

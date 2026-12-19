@@ -28,7 +28,12 @@ object KotlinSyntax {
 
     /** `(Int) -> String`, `String.() -> Unit`, `suspend () -> Int` */
     private fun functionType(type: KotlinType, typeParameters: List<KotlinTypeParameter>): String {
-        val types = type.arguments.map { argument(it, typeParameters) }
+        var types = type.arguments.map { argument(it, typeParameters) }
+        // the metadata keeps `suspend () -> T` as `Function1<Continuation<T>, Any?>` with the suspend flag
+        val continuation = type.arguments.getOrNull(type.arguments.size - 2)?.type
+        if (type.isSuspend && continuation?.className == CONTINUATION && continuation.arguments.size == 1) {
+            types = types.dropLast(2) + argument(continuation.arguments[0], typeParameters)
+        }
         val isExtension = "kotlin/ExtensionFunctionType" in type.annotations && types.size >= 2
         val receiver = if (isExtension) parenthesized(type.arguments[0].type, types[0]) + "." else ""
         val parameters = types.dropLast(1).drop(if (isExtension) 1 else 0)
@@ -181,4 +186,5 @@ object KotlinSyntax {
     }
 
     private val FUNCTION = Regex("""kotlin/Function(\d+)""")
+    private const val CONTINUATION = "kotlin/coroutines/Continuation"
 }
