@@ -13,8 +13,6 @@ import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditor
 import com.intellij.openapi.fileEditor.ex.FileEditorManagerEx
-import com.intellij.openapi.fileTypes.FileType
-import com.intellij.openapi.fileTypes.FileTypeManager
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.popup.JBPopup
@@ -48,7 +46,9 @@ class SmaliVirtualFile(
         /** Output directories and libraries of the module, to read Kotlin's metadata of the classes the code uses. */
         val classpath: List<Path> = emptyList(),
 ) :
-        LightVirtualFile(sourceFile.nameWithoutExtension + SMALI_EXTENSION, smaliFileType(), "") {
+        // always the viewer's own file type: the explanations, navigation and structure view need its language,
+        // also where another smali plugin is installed, e.g. in Android Studio
+        LightVirtualFile(sourceFile.nameWithoutExtension + SMALI_EXTENSION, SmaliFileType, "") {
 
     val model = SmaliModel(smaliClasses, sourceFile.name, StringUtil.countNewLines(sourceText) + 1)
 
@@ -81,11 +81,6 @@ class SmaliVirtualFile(
         const val SMALI_EXTENSION = ".smali"
 
         val SmaliClass.fileName: String get() = name + SMALI_EXTENSION
-
-        /** Uses the file type of an installed smali plugin, if there is one. */
-        private fun smaliFileType(): FileType =
-                FileTypeManager.getInstance().getFileTypeByFileName("a$SMALI_EXTENSION").takeUnless { it.isBinary }
-                        ?: SmaliFileType
     }
 }
 
