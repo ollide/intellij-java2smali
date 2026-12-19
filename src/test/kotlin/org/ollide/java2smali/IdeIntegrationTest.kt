@@ -5,6 +5,7 @@ import com.intellij.diff.contents.DocumentContent
 import com.intellij.ide.structureView.TreeBasedStructureViewBuilder
 import com.intellij.ide.util.treeView.smartTree.TreeElement
 import com.intellij.lang.LanguageStructureViewBuilder
+import com.intellij.lang.Language
 import com.intellij.lang.documentation.ide.IdeDocumentationTargetProvider
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.CommonDataKeys
@@ -411,6 +412,22 @@ class IdeIntegrationTest : BasePlatformTestCase() {
         assertEquals(
                 mapOf("Foo.smali" to "first", "Foo\$Bar.smali" to "second"),
                 directory.children.associate { it.name to VfsUtil.loadText(it) })
+    }
+
+    fun `test kotlin modifiers and annotations are colored in the docs`() {
+        val kotlin = Language.findLanguageByID("kotlin")!!
+        val styles = Regex("<span style=\"([^\"]*)\">([^<]*)</span>")
+                .findAll(SourceHighlighting.toHtml(project, kotlin, "@Throws(IOException::class)\nprivate suspend fun load(data: Int): Int"))
+                .associate { it.groupValues[2] to it.groupValues[1] }
+        val keyword = styles.getValue("fun")
+        assertTrue(keyword, keyword.isNotEmpty())
+        assertEquals(keyword, styles["private"])
+        assertEquals(keyword, styles["suspend"])
+        assertFalse(keyword == styles["data"])
+        assertFalse(keyword == styles["Throws"] || styles["Throws"].isNullOrEmpty())
+        // line breaks and spaces survive in the documentation
+        val lines = SourceHighlighting.toHtml(project, kotlin, "class A {\n    fun b()\n}")
+        assertTrue(lines, "<br>&#32;&#32;&#32;&#32;" in lines && '\n' !in lines)
     }
 
     private fun classNames(fileName: String, text: String): List<String> =

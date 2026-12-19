@@ -3,7 +3,6 @@ package org.ollide.java2smali
 import com.intellij.lang.Language
 import com.intellij.lang.java.JavaLanguage
 import com.intellij.model.Pointer
-import com.intellij.openapi.editor.richcopy.HtmlSyntaxInfoUtil
 import com.intellij.openapi.fileTypes.LanguageFileType
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.text.StringUtil
@@ -42,7 +41,7 @@ class SmaliDocumentationProvider : DocumentationTargetProvider {
         /** Highlights code like the editor, as the documentation of Java does. */
         private fun highlight(code: SmaliDocs.Code): String {
             val language = if (code.isSource) sourceLanguage ?: return SmaliDocs.Doc.escape(code.text) else JavaLanguage.INSTANCE
-            return HtmlSyntaxInfoUtil.appendHighlightedByLexerAndEncodedAsHtmlCodeSnippet(StringBuilder(), project, language, code.text, 1f).toString()
+            return SourceHighlighting.toHtml(project, language, code.text)
         }
     }
 }
