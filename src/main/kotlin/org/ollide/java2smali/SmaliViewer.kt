@@ -29,6 +29,7 @@ import com.intellij.ui.components.DropDownLink
 import java.awt.Cursor
 import java.awt.event.MouseEvent
 import java.io.IOException
+import java.nio.file.Path
 import java.util.function.Function
 import javax.swing.JComponent
 import javax.swing.JLabel
@@ -44,6 +45,8 @@ class SmaliVirtualFile(
         val sourceText: String,
         val smaliClasses: List<SmaliClass>,
         val apiLevel: Int = ApiLevels.DEFAULT,
+        /** Output directories and libraries of the module, to read Kotlin's metadata of the classes the code uses. */
+        val classpath: List<Path> = emptyList(),
 ) :
         LightVirtualFile(sourceFile.nameWithoutExtension + SMALI_EXTENSION, smaliFileType(), "") {
 
@@ -61,7 +64,10 @@ class SmaliVirtualFile(
         isWritable = false
     }
 
-    fun copy() = SmaliVirtualFile(sourceFile, sourceText, smaliClasses, apiLevel)
+    fun copy() = SmaliVirtualFile(sourceFile, sourceText, smaliClasses, apiLevel, classpath)
+
+    /** Kotlin's description of the classes, read when needed and kept with the file. */
+    val kotlinClasses by lazy { KotlinClasses(model, classpath) }
 
     /** Creates one file per class in [directory], as expected by the smali assembler. */
     @Throws(IOException::class)

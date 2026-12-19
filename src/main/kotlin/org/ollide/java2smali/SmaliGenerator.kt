@@ -56,15 +56,15 @@ class SmaliGenerator private constructor(
     /** @param buildIfOutdated builds the module instead if the class files are missing or older than the source */
     private fun convertInBackground(buildIfOutdated: Boolean) {
         object : Task.Backgroundable(project, "Converting ${sourceFile.name} to smali", true) {
-            private var smaliClasses: List<SmaliClass>? = null
+            private var result: Pair<List<SmaliClass>, List<Path>>? = null
 
             override fun run(indicator: ProgressIndicator) {
-                smaliClasses = convert(indicator, buildIfOutdated)
+                result = convert(indicator, buildIfOutdated)
             }
 
             override fun onSuccess() {
-                val classes = smaliClasses ?: return build()
-                onResult(SmaliVirtualFile(sourceFile, sourceText, classes, apiLevel))
+                val (classes, classpath) = result ?: return build()
+                onResult(SmaliVirtualFile(sourceFile, sourceText, classes, apiLevel, classpath))
             }
 
             override fun onThrowable(error: Throwable) {
@@ -78,8 +78,11 @@ class SmaliGenerator private constructor(
         }.queue()
     }
 
-    /** Returns null if [buildIfOutdated] and the class files are missing or outdated. */
-    private fun convert(indicator: ProgressIndicator, buildIfOutdated: Boolean): List<SmaliClass>? {
+    /**
+     * The smali classes and the classpath, which the explanations use to read Kotlin's metadata of library classes.
+     * Returns null if [buildIfOutdated] and the class files are missing or outdated.
+     */
+    private fun convert(indicator: ProgressIndicator, buildIfOutdated: Boolean): Pair<List<SmaliClass>, List<Path>>? {
         val input = ReadAction.nonBlocking(Callable { collectInput() })
                 .inSmartMode(project)
                 .expireWith(module)
@@ -95,7 +98,7 @@ class SmaliGenerator private constructor(
         indicator.checkCanceled()
         val dex = Class2DexHelper.dexClassFiles(classFiles, input.classpath, apiLevel)
         indicator.checkCanceled()
-        return Dex2SmaliHelper.disassemble(dex, input.packageName, apiLevel)
+        return Dex2SmaliHelper.disassemble(dex, input.packageName, apiLevel) to input.outputRoots + input.classpath
     }
 
     private fun collectInput(): ConversionInput {

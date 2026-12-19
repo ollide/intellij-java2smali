@@ -49,6 +49,18 @@ class SmaliModelTest {
     }
 
     @Test
+    fun `lines of inline functions belong to the line which calls them`() {
+        val smap = "SMAP\\nFoo.kt\\nKotlin\\n*S Kotlin\\n*F\\n+ 1 Foo.kt\\nFoo\\n+ 2 _Collections.kt\\nkotlin/collections/CollectionsKt\\n*L\\n" +
+                "1#1,10:1\\n774#2:99\\n*E\\n*S KotlinDebug\\n*F\\n+ 1 Foo.kt\\nFoo\\n*L\\n7#1:99\\n*E"
+        val code = main.replace(".source \"Foo.kt\"\n", ".source \"Foo.kt\"\n\n.annotation system Ldalvik/annotation/SourceDebugExtension;\n    value = \"$smap\"\n.end annotation\n")
+        val model = SmaliModel(listOf(SmaliClass("Foo", code)), "Foo.kt", 10)
+        val lines = model.text.lines()
+
+        assertEquals(6, model.getSourceLine(lines.indexOf("    .line 99")))
+        assertEquals(4, model.lineBlocks.size)
+    }
+
+    @Test
     fun `sections and metadata`() {
         val model = SmaliModel(listOf(SmaliClass("Foo", main), SmaliClass("Foo$0", helper)), "Foo.kt", 10)
 

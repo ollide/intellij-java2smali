@@ -19,7 +19,9 @@ class SmaliDocumentationProvider : DocumentationTargetProvider {
     override fun documentationTargets(file: PsiFile, offset: Int): List<DocumentationTarget> {
         val smali = file.viewProvider.virtualFile as? SmaliVirtualFile ?: return emptyList()
         val sourceLines = StringUtil.splitByLinesKeepSeparators(smali.sourceText).map { it.trimEnd('\r', '\n') }
-        val doc = SmaliDocs(smali.model, smali.sourceFile.name, sourceLines, smali.apiLevel).find(offset) ?: return emptyList()
+        // for a Kotlin source, all code is shown as Kotlin
+        val kotlin = if (smali.sourceFile.extension in KOTLIN_EXTENSIONS) smali.kotlinClasses else null
+        val doc = SmaliDocs(smali.model, smali.sourceFile.name, sourceLines, smali.apiLevel, kotlin).find(offset) ?: return emptyList()
         val sourceLanguage = (smali.sourceFile.fileType as? LanguageFileType)?.language
         return listOf(SmaliDocumentationTarget(doc, file.project, sourceLanguage))
     }
@@ -44,3 +46,5 @@ class SmaliDocumentationProvider : DocumentationTargetProvider {
         }
     }
 }
+
+private val KOTLIN_EXTENSIONS = setOf("kt", "kts")

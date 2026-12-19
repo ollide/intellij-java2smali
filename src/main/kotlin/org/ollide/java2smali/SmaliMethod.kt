@@ -435,11 +435,22 @@ class SmaliMethod private constructor(
             return if (match.groupValues[1] == "-") -value else value
         }
 
-        fun unescape(literal: String): String = literal.replace(ESCAPE) { if (it.value == "\\n") "\n" else it.value.substring(1) }
+        /** The text of a string literal of smali, which escapes like Java. */
+        fun unescape(literal: String): String = literal.replace(ESCAPE) {
+            when (val c = it.value[1]) {
+                'n' -> "\n"
+                't' -> "\t"
+                'r' -> "\r"
+                'b' -> "\b"
+                'f' -> "\u000c"
+                'u' -> it.value.substring(2).toInt(16).toChar().toString()
+                else -> c.toString()
+            }
+        }
 
         private val TABLES = setOf(".packed-switch", ".sparse-switch", ".array-data")
         private val NUMBER = Regex("""(-?)0x([0-9a-fA-F]+)[LlSsTt]?""")
-        private val ESCAPE = Regex("""\\.""")
+        private val ESCAPE = Regex("""\\u[0-9a-fA-F]{4}|\\.""")
         private val PARAM = Regex("""\.param (p\d+), "((?:[^"\\]|\\.)*)".*""")
         private val REGISTERS = Regex("""\.registers (\d+)""")
         private val LOCALS = Regex("""\.locals (\d+)""")

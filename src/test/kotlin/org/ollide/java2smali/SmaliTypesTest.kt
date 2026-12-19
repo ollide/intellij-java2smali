@@ -20,6 +20,24 @@ class SmaliTypesTest {
     }
 
     @Test
+    fun `kotlin names`() {
+        assertEquals("IntArray", SmaliTypes.kotlinName("[I"))
+        assertEquals("Array<IntArray>", SmaliTypes.kotlinName("[[I"))
+        assertEquals("Array<String>", SmaliTypes.kotlinName("[Ljava/lang/String;"))
+        assertEquals("Any", SmaliTypes.kotlinName("Ljava/lang/Object;"))
+        assertEquals("Int", SmaliTypes.kotlinName("Ljava/lang/Integer;"))
+        assertEquals("Map.Entry", SmaliTypes.kotlinName("Ljava/util/Map\$Entry;"))
+        assertEquals("Unit", SmaliTypes.kotlinName("V"))
+        assertEquals("kotlin.collections.List", SmaliTypes.kotlinQualifiedName("Ljava/util/List;"))
+        assertEquals("java.util.Locale", SmaliTypes.kotlinQualifiedName("Ljava/util/Locale;"))
+        assertEquals("Map<String, out List<*>>", SmaliTypes.typeSignature("Ljava/util/Map<Ljava/lang/String;+Ljava/util/List<*>;>;", kotlin = true))
+        val method = SmaliTypes.methodSignature("<T::Ljava/lang/Comparable<TT;>;>([ILjava/util/List<-TT;>;)V", kotlin = true)!!
+        assertEquals("<T : Comparable<T>>", method.typeParameters)
+        assertEquals(listOf("IntArray", "List<in T>"), method.parameters)
+        assertEquals("Unit", method.returnType)
+    }
+
+    @Test
     fun signatures() {
         assertEquals("Map<String, ? extends List<?>>", SmaliTypes.typeSignature("Ljava/util/Map<Ljava/lang/String;+Ljava/util/List<*>;>;"))
         assertEquals("Outer<T>.Inner<? super U>[]", SmaliTypes.typeSignature("[Lcom/example/Outer<TT;>.Inner<-TU;>;"))

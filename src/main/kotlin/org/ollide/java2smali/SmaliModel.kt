@@ -105,9 +105,14 @@ class SmaliModel(classes: List<SmaliClass>, private val sourceName: String, priv
 
         private var isFromSource = false
         private var methodStart = -1
+        private var openField = -1
         private var methodName = ""
         private var methodDescriptor = ""
         private var metadataStart = -1
+
+        /** The text of the `SourceDebugExtension` while it is read, then its mapping of the lines of inlined code. */
+        private var smapText: StringBuilder? = null
+        private var smap: Smap? = null
         private var blockSourceLine = -1
         private var blockStart = 0
         private var blockEnd = 0
@@ -120,6 +125,7 @@ class SmaliModel(classes: List<SmaliClass>, private val sourceName: String, priv
                     declaration = offset
                 }
                 code.startsWith(".method ") -> {
+                    openField = -1
                     val signature = code.substringAfterLast(' ')
                     methodName = signature.substringBefore('(')
                     methodDescriptor = signature.substring(methodName.length)
@@ -128,6 +134,13 @@ class SmaliModel(classes: List<SmaliClass>, private val sourceName: String, priv
                 code.startsWith(".field ") -> {
                     val declaration = code.substringBefore(" = ").substringAfterLast(' ')
                     members += Member(MemberKind.FIELD, declaration.substringBefore(':'), declaration.substringAfter(':'), offset, offset + text.length)
+                    openField = members.lastIndex
+                }
+                // a field with annotations ends with .end field
+                code == ".end field" && openField >= 0 -> {
+                    val field = members[openField]
+                    members[openField] = Member(field.kind, field.name, field.descriptor, field.start, offset + text.length)
+                    openField = -1
                 }
                 code.startsWith(".source ") -> isFromSource = code == ".source \"$sourceName\""
                 code == KOTLIN_METADATA -> metadataStart = offset
@@ -135,9 +148,17 @@ class SmaliModel(classes: List<SmaliClass>, private val sourceName: String, priv
                     metadata += TextRange(metadataStart, offset + text.length)
                     metadataStart = -1
                 }
+                code == ".annotation system $SOURCE_DEBUG_EXTENSION" -> smapText = StringBuilder()
+                code == ".end annotation" && smapText != null -> {
+                    smap = SmaliAnnotations.value(smapText.toString())?.let { Smap.parse(it) }
+                    smapText = null
+                }
+                smapText != null -> smapText?.append(text)?.append('\n')
                 code.startsWith(".line ") -> {
                     finishBlock()
-                    val sourceLine = code.removePrefix(".line ").toIntOrNull() ?: 0
+                    val number = code.removePrefix(".line ").toIntOrNull() ?: 0
+                    // Kotlin numbers the lines of inline functions after the end of the file: they belong to the line which calls them
+                    val sourceLine = if (number > sourceLineCount) smap?.callSite(number) ?: 0 else number
                     if (isFromSource && sourceLine in 1..sourceLineCount) {
                         blockSourceLine = sourceLine - 1
                         blockStart = line
@@ -162,6 +183,7 @@ class SmaliModel(classes: List<SmaliClass>, private val sourceName: String, priv
 
     private companion object {
         const val HEADER_PREFIX = "# "
+        const val SOURCE_DEBUG_EXTENSION = "Ldalvik/annotation/SourceDebugExtension;"
 
         /** Helper classes of D8, e.g. for lambdas or backports of newer APIs. */
         const val D8_SOURCE = ".source \"D8$\$SyntheticClass\""
