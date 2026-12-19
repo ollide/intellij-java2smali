@@ -25,12 +25,15 @@ object Dex2SmaliHelper {
      * @param dex content of the dex file
      * @param packageName Java package of the source file, empty for the default package
      * @param apiLevel the API level the dex file was created for
+     * @param first binary names of classes which come first with their nested classes, e.g. the part of a Kotlin multi-file class
+     *              with the code of the source file, before the facade shared with other files
      * @return the disassembled classes, outer classes are followed by their nested classes
      */
-    fun disassemble(dex: ByteArray, packageName: String, apiLevel: Int): List<SmaliClass> {
+    fun disassemble(dex: ByteArray, packageName: String, apiLevel: Int, first: Collection<String> = emptyList()): List<SmaliClass> {
         val opcodes = Opcodes.forApi(apiLevel)
         val options = BaksmaliOptions().apply { this.apiLevel = opcodes.api }
         val packagePrefix = if (packageName.isEmpty()) "L" else "L" + packageName.replace('.', '/') + "/"
+        val firstNames = first.map { it.substringAfterLast('.') }.toSet()
 
         return DexBackedDexFile(opcodes, dex).classes
                 .filter { it.type.startsWith(packagePrefix) && it.type.indexOf('/', packagePrefix.length) < 0 }
@@ -44,5 +47,6 @@ object Dex2SmaliHelper {
                     )
                 }
                 .sortedBy { it.name }
+                .sortedBy { if (it.name.substringBefore('$') in firstNames) 0 else 1 }
     }
 }

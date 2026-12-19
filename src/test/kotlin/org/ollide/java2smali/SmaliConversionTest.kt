@@ -135,11 +135,32 @@ class SmaliConversionTest {
         ApiLevels.ALL.forEach { assertEquals(it.toString(), "HelloRecord", convert("samples.HelloRecord", apiLevel = it.level).first().name) }
     }
 
-    private fun convert(vararg classNames: String, apiLevel: Int = ApiLevels.DEFAULT): List<SmaliClass> {
-        val classFiles = CompiledClassFinder.findClassFiles(classNames.toList(), OUTPUT_ROOTS)
+    @Test
+    fun `a file of a multi-file class shows its own part first`() {
+        val classes = convert("samples.Texts", sourceFileName = "MultiFile.kt")
+
+        // the code of the other file of the class isn't shown, only the facade's method which calls it
+        assertEquals(listOf("Texts__MultiFileKt", "Texts"), classes.map { it.name })
+        val part = classes[0].text
+        assertTrue(part, ".method public static final shout(Ljava/lang/String;)Ljava/lang/String;" in part && "toUpperCase" in part)
+        val facade = classes[1].text
+        assertTrue(facade, "Lsamples/Texts__MultiFileKt;->shout(" in facade && "Lsamples/Texts__MultiFileOtherKt;->whisper(" in facade)
+    }
+
+    @Test
+    fun `parts of multi-file classes are named like the kotlin compiler does`() {
+        assertEquals("a.Texts__StringsKt", CompiledClassFinder.multifileClassPart("a.Texts", "strings.kt"))
+        assertEquals("a.Texts___CollectionsKt", CompiledClassFinder.multifileClassPart("a.Texts", "_Collections.kt"))
+        assertEquals("Texts__My_fileKt", CompiledClassFinder.multifileClassPart("Texts", "my-file.kt"))
+        assertEquals("Texts___1stKt", CompiledClassFinder.multifileClassPart("Texts", "1st.kt"))
+    }
+
+    private fun convert(vararg classNames: String, apiLevel: Int = ApiLevels.DEFAULT, sourceFileName: String? = null): List<SmaliClass> {
+        val classFiles = CompiledClassFinder.findClassFiles(classNames.toList(), OUTPUT_ROOTS, sourceFileName)
         // listed twice on purpose: duplicate classes on the classpath are common and must not fail
         val dex = Class2DexHelper.dexClassFiles(classFiles, OUTPUT_ROOTS + listOf(KOTLIN_STDLIB, KOTLIN_STDLIB), apiLevel)
-        return Dex2SmaliHelper.disassemble(dex, "samples", apiLevel)
+        val parts = sourceFileName?.let { name -> classNames.map { CompiledClassFinder.multifileClassPart(it, name) } }.orEmpty()
+        return Dex2SmaliHelper.disassemble(dex, "samples", apiLevel, first = parts)
     }
 
     private companion object {

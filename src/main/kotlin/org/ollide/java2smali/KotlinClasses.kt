@@ -66,15 +66,30 @@ class KotlinClasses(private val model: SmaliModel, private val classpath: List<P
      */
     fun packageContainers(descriptor: String): List<KotlinPackage> {
         val metadata = (infoOf(descriptor) as? Info.Kotlin)?.metadata ?: return emptyList()
-        if (metadata.kind == KotlinMetadata.FACADE) {
-            val packageName = descriptor.substring(1).substringBeforeLast('/', "")
-            return metadata.parts.mapNotNull { part ->
-                val name = if ('/' in part || packageName.isEmpty()) part else "$packageName/$part"
-                ((info(name) as? Info.Kotlin)?.container as? KotlinPackage)
-            }
-        }
+        if (metadata.kind == KotlinMetadata.FACADE) return facadeParts(descriptor).values.toList()
         return listOfNotNull(metadata.container as? KotlinPackage)
     }
+
+    /**
+     * For the facade of a multi-file class like `CollectionsKt`, its parts by internal name, e.g. `kotlin/collections/CollectionsKt___CollectionsKt`.
+     * Empty for other classes.
+     */
+    fun facadeParts(descriptor: String): Map<String, KotlinPackage> {
+        val metadata = (infoOf(descriptor) as? Info.Kotlin)?.metadata?.takeIf { it.kind == KotlinMetadata.FACADE } ?: return emptyMap()
+        val packageName = descriptor.substring(1).substringBeforeLast('/', "")
+        return metadata.parts.mapNotNull { part ->
+            val name = if ('/' in part || packageName.isEmpty()) part else "$packageName/$part"
+            ((info(name) as? Info.Kotlin)?.container as? KotlinPackage)?.let { name to it }
+        }.toMap()
+    }
+
+    /** For a part of a multi-file class, the internal name of the facade, e.g. `samples/Texts`. */
+    fun facadeOf(descriptor: String): String? =
+            (infoOf(descriptor) as? Info.Kotlin)?.metadata?.takeIf { it.kind == KotlinMetadata.PART }?.extraString
+
+    /** For a method of the facade of a multi-file class, the internal name of the part with its code. */
+    fun partDeclaring(facade: String, name: String, descriptor: String): String? =
+            facadeParts(facade).entries.firstOrNull { (_, part) -> member(part, part.functions, part.properties, null, name, descriptor) != null }?.key
 
     /** The Kotlin declaration a method of the bytecode belongs to, null for a method without one, e.g. an accessor. */
     fun method(owner: String, name: String, descriptor: String): KotlinMember? {

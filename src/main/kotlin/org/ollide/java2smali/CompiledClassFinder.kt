@@ -11,6 +11,7 @@ import com.intellij.psi.util.ClassUtil
 import com.intellij.util.io.URLUtil
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.Locale
 import kotlin.io.path.name
 
 /** Finds the .class files which belong to a source file. */
@@ -41,16 +42,35 @@ object CompiledClassFinder {
 
     /**
      * Returns the .class files of the top-level classes [classNames] and all of their nested, local and anonymous classes.
+     * For a Kotlin file with `@file:JvmMultifileClass`, whose class name is the shared facade, the part with the code of the file
+     * [sourceFileName] comes first.
      */
-    fun findClassFiles(classNames: List<String>, outputRoots: List<Path>): List<Path> {
+    fun findClassFiles(classNames: List<String>, outputRoots: List<Path>, sourceFileName: String? = null): List<Path> {
         if (classNames.isEmpty()) {
             throw SmaliGenerationException("The file does not contain any classes or functions.")
         }
-        val classFiles = classNames.flatMap { findClassFiles(it, outputRoots) }
+        val classFiles = classNames.flatMap { className ->
+            val part = sourceFileName?.let { findClassFiles(multifileClassPart(className, it), outputRoots) }.orEmpty()
+            part + findClassFiles(className, outputRoots)
+        }
         if (classFiles.isEmpty()) {
             throw SmaliGenerationException("No compiled classes found for ${classNames.joinToString()}.")
         }
         return classFiles
+    }
+
+    /**
+     * The class Kotlin compiles the code of [sourceFileName] to if the file belongs to the multi-file class [facade],
+     * e.g. `Texts__StringsKt` for `Strings.kt` (like `PackagePartClassUtils` and `JvmFileClassUtil` of the Kotlin compiler).
+     */
+    internal fun multifileClassPart(facade: String, sourceFileName: String): String {
+        val name = sourceFileName.substringBeforeLast('.').replace(Regex("[^\\p{L}\\p{Digit}]"), "_")
+        val fileClass = when {
+            name.isEmpty() -> "_"
+            Character.isJavaIdentifierStart(name[0]) -> name.substring(0, 1).uppercase(Locale.ENGLISH) + name.substring(1)
+            else -> "_$name"
+        } + "Kt"
+        return "${facade}__$fileClass"
     }
 
     private fun findClassFiles(className: String, outputRoots: List<Path>): List<Path> {
@@ -72,7 +92,7 @@ object CompiledClassFinder {
      */
     fun findUpToDateClassFiles(classNames: List<String>, outputRoots: List<Path>, sourceFile: Path): List<Path>? {
         val classFiles = try {
-            findClassFiles(classNames, outputRoots)
+            findClassFiles(classNames, outputRoots, sourceFile.name)
         } catch (_: SmaliGenerationException) {
             return null
         }

@@ -55,6 +55,10 @@ class IdeIntegrationTest : BasePlatformTestCase() {
                 listOf("com.example.Renamed"),
                 classNames("Other.kt", "@file:JvmName(\"Renamed\")\npackage com.example\nfun c() {}"))
         assertEquals(listOf("DefaultPackageKt"), classNames("DefaultPackage.kt", "fun d() {}"))
+        // the facade, which CompiledClassFinder completes with the part of the file
+        assertEquals(
+                listOf("com.example.Texts"),
+                classNames("Strings.kt", "@file:JvmMultifileClass\n@file:JvmName(\"Texts\")\npackage com.example\nfun e() {}"))
     }
 
     fun `test output root of module`() {

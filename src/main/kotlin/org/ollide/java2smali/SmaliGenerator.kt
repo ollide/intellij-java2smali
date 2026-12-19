@@ -93,12 +93,14 @@ class SmaliGenerator private constructor(
         val classFiles = if (buildIfOutdated) {
             CompiledClassFinder.findUpToDateClassFiles(input.classNames, input.outputRoots, sourceFile.toNioPath()) ?: return null
         } else {
-            CompiledClassFinder.findClassFiles(input.classNames, input.outputRoots)
+            CompiledClassFinder.findClassFiles(input.classNames, input.outputRoots, sourceFile.name)
         }
         indicator.checkCanceled()
         val dex = Class2DexHelper.dexClassFiles(classFiles, input.classpath, apiLevel)
         indicator.checkCanceled()
-        return Dex2SmaliHelper.disassemble(dex, input.packageName, apiLevel) to input.outputRoots + input.classpath
+        // a file of a Kotlin multi-file class shows the part with its code before the facade
+        val parts = input.classNames.map { CompiledClassFinder.multifileClassPart(it, sourceFile.name) }
+        return Dex2SmaliHelper.disassemble(dex, input.packageName, apiLevel, first = parts) to input.outputRoots + input.classpath
     }
 
     private fun collectInput(): ConversionInput {
