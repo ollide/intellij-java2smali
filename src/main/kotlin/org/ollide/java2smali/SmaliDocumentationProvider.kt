@@ -20,7 +20,7 @@ class SmaliDocumentationProvider : DocumentationTargetProvider {
         val sourceLines = StringUtil.splitByLinesKeepSeparators(smali.sourceText).map { it.trimEnd('\r', '\n') }
         // for a Kotlin source, all code is shown as Kotlin
         val kotlin = if (smali.sourceFile.extension in KOTLIN_EXTENSIONS) smali.kotlinClasses else null
-        val doc = SmaliDocs(smali.model, smali.sourceFile.name, sourceLines, smali.apiLevel, kotlin).find(offset) ?: return emptyList()
+        val doc = SmaliDocs(smali.model, smali.sourceFile.name, sourceLines, smali.apiLevel, kotlin, smali.androidResources).find(offset) ?: return emptyList()
         val sourceLanguage = (smali.sourceFile.fileType as? LanguageFileType)?.language
         return listOf(SmaliDocumentationTarget(doc, file.project, sourceLanguage))
     }

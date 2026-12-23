@@ -225,11 +225,67 @@ sealed class KotlinMember {
     val classTypeParameters: List<KotlinTypeParameter> get() = (container as? KotlinClass)?.typeParameters.orEmpty()
 }
 
-/** Reads the `kotlin.Metadata` annotation of a class file, see the JVM specification, chapter 4. */
+/** Reads the `kotlin.Metadata` annotation and the constants of a class file, see the JVM specification, chapter 4. */
 object ClassFiles {
 
     fun kotlinMetadata(bytes: ByteArray): KotlinMetadata? {
         val input = DataInputStream(ByteArrayInputStream(bytes))
+        val (utf8, integers) = readConstantPool(input) ?: return null
+        // access flags, this class, super class
+        input.skipBytes(6)
+        input.skipBytes(2 * input.readUnsignedShort())
+        repeat(2) {
+            // fields, then methods
+            repeat(input.readUnsignedShort()) {
+                input.skipBytes(6)
+                repeat(input.readUnsignedShort()) {
+                    input.skipBytes(2)
+                    input.skipBytes(input.readInt())
+                }
+            }
+        }
+        repeat(input.readUnsignedShort()) {
+            val name = utf8[input.readUnsignedShort()]
+            val length = input.readInt()
+            if (name != "RuntimeVisibleAnnotations") {
+                input.skipBytes(length)
+                return@repeat
+            }
+            repeat(input.readUnsignedShort()) {
+                val annotation = readAnnotation(input, utf8, integers)
+                if (annotation.first == "Lkotlin/Metadata;") return fromValues(annotation.second)
+            }
+        }
+        return null
+    }
+
+    /** The values of the `int` constants of a class: its `static final int` fields with a constant value, e.g. those of an `R` class. */
+    fun intConstants(bytes: ByteArray): Map<String, Int> {
+        val input = DataInputStream(ByteArrayInputStream(bytes))
+        val (utf8, integers) = readConstantPool(input) ?: return emptyMap()
+        val constants = LinkedHashMap<String, Int>()
+        // access flags, this class, super class
+        input.skipBytes(6)
+        input.skipBytes(2 * input.readUnsignedShort())
+        repeat(input.readUnsignedShort()) {
+            input.skipBytes(2)
+            val name = utf8[input.readUnsignedShort()]
+            val descriptor = utf8[input.readUnsignedShort()]
+            repeat(input.readUnsignedShort()) {
+                val attribute = utf8[input.readUnsignedShort()]
+                val length = input.readInt()
+                if (attribute == "ConstantValue" && descriptor == "I" && name != null) {
+                    constants[name] = integers[input.readUnsignedShort()]
+                } else {
+                    input.skipBytes(length)
+                }
+            }
+        }
+        return constants
+    }
+
+    /** Reads the header and the constant pool: its strings and its integers by index. Null if it isn't a class file. */
+    private fun readConstantPool(input: DataInputStream): Pair<Array<String?>, IntArray>? {
         if (input.readInt() != 0xCAFEBABE.toInt()) return null
         input.readUnsignedShort()
         input.readUnsignedShort()
@@ -257,32 +313,7 @@ object ClassFiles {
             }
             index++
         }
-        // access flags, this class, super class
-        input.skipBytes(6)
-        input.skipBytes(2 * input.readUnsignedShort())
-        repeat(2) {
-            // fields, then methods
-            repeat(input.readUnsignedShort()) {
-                input.skipBytes(6)
-                repeat(input.readUnsignedShort()) {
-                    input.skipBytes(2)
-                    input.skipBytes(input.readInt())
-                }
-            }
-        }
-        repeat(input.readUnsignedShort()) {
-            val name = utf8[input.readUnsignedShort()]
-            val length = input.readInt()
-            if (name != "RuntimeVisibleAnnotations") {
-                input.skipBytes(length)
-                return@repeat
-            }
-            repeat(input.readUnsignedShort()) {
-                val annotation = readAnnotation(input, utf8, integers)
-                if (annotation.first == "Lkotlin/Metadata;") return fromValues(annotation.second)
-            }
-        }
-        return null
+        return utf8 to integers
     }
 
     private fun fromValues(values: Map<String, Any?>): KotlinMetadata? {

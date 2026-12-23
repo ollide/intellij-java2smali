@@ -17,6 +17,7 @@ class SmaliDocs(
         private val sourceLines: List<String>,
         private val apiLevel: Int,
         private val kotlin: KotlinClasses? = null,
+        private val resources: AndroidResources? = null,
 ) {
 
     private val isKotlin get() = kotlin != null
@@ -83,7 +84,7 @@ class SmaliDocs(
     /** A text written for Java with Kotlin's terms, e.g. the description of an instruction. */
     private fun terms(text: String) = if (isKotlin) KotlinTerms.text(text) else text
 
-    private fun pseudoCode(method: SmaliMethod) = SmaliPseudoCode(method, kotlin)
+    private fun pseudoCode(method: SmaliMethod) = SmaliPseudoCode(method, kotlin, resources)
 
     fun find(offset: Int): Doc? {
         if (offset !in text.indices) return null
@@ -233,6 +234,10 @@ class SmaliDocs(
                 }
                 name.startsWith("move-result") -> method.instructionBefore(instruction.line)?.let {
                     sections += "Result of" to "`${it.line.code}`, line ${lineNumber(it.line.start)}"
+                }
+                name.startsWith("sget") -> FIELD_REFERENCE.matchEntire(reference)?.let {
+                    val (owner, fieldName, type) = it.destructured
+                    AndroidResources.fieldNote(owner, fieldName, type)?.let { note -> notes += note }
                 }
             }
             val pseudo = pseudoCode(method)
@@ -556,8 +561,8 @@ class SmaliDocs(
             if (isKotlin) return@run kotlinFieldDeclaration(reference.owner ?: "", reference.name, type, emptyList(), null, null)
             listOfNotNull(reference.owner?.let { qualified(it) }, "${typeName(type)} ${reference.name}").joinToString("\n")
         }
-        val paragraphs = listOfNotNull(if (isKotlin) kotlinFieldNote(reference.owner ?: "", reference.name, reference.type) else null, fieldNote(reference))
-                .toMutableList()
+        val paragraphs = listOfNotNull(if (isKotlin) kotlinFieldNote(reference.owner ?: "", reference.name, reference.type) else null, fieldNote(reference),
+                reference.owner?.let { AndroidResources.fieldNote(it, reference.name, reference.type) }).toMutableList()
         if (member != null && !isSameLine(member.start, token.start)) paragraphs += "Declared in this file, line ${lineNumber(member.start)}."
         return Doc(reference.name, code(definition), paragraphs)
     }
@@ -869,6 +874,10 @@ class SmaliDocs(
         val type = mapOf('l' to "J", 's' to "S", 't' to "B")[suffix]?.let(::typeName)
         val paragraphs = mutableListOf<String>()
         val instruction = line.substringBefore(' ')
+        resources?.name(value)?.let { name ->
+            return Doc(token, code(name), listOf("The Android resource ID `$name`, ${value}. The compiler copies the value of a `final` field " +
+                    "into the code, such as the fields of `android.R`, or of an app's `R` class if its fields are `final`."))
+        }
         when (instruction) {
             "const/high16" -> paragraphs += "As a `${typeName("F")}`: `${Float.fromBits(value.toInt())}f`. The lower 16 bits are zero, which suits many float values."
             "const-wide/high16" -> paragraphs += "As a `${typeName("D")}`: `${Double.fromBits(value)}`. The lower 48 bits are zero, which suits many double values."
@@ -885,9 +894,9 @@ class SmaliDocs(
 
     /** Android resource IDs look like `0x7f0b0003`: package, type and entry. */
     private fun resourceId(value: Long): String? {
+        if (!AndroidResources.isPossibleId(value)) return null
         val packageId = value ushr 24
         val typeId = (value ushr 16) and 0xff
-        if (value > 0xffffffffL || (packageId != 0x7fL && packageId != 0x01L) || typeId == 0L || typeId > 0x30) return null
         val owner = if (packageId == 0x7fL) "the app, its `R` class" else "Android, `android.R`"
         return "Possibly an Android resource ID: package `0x${"%02x".format(packageId)}` ($owner has the names), " +
                 "type `0x${"%02x".format(typeId)}`, entry ${value and 0xffff}."
@@ -1299,6 +1308,7 @@ class SmaliDocs(
         private val HEX = Regex("""(-?)0x([0-9a-fA-F]+)([lLsStT]?)""")
 
         private val METHOD_REFERENCE = Regex("""(\[*L[^;]+;|\[+[^L])->([^(]+)(\(.*)""")
+        private val FIELD_REFERENCE = Regex("""(L[^;]+;)->([^:]+):(.+)""")
         private val REGISTER = Regex("""(?<![\w$])[vp]\d+(?![\w$])""")
         private val LOCAL_VARIABLE = Regex(""""((?:[^"\\]|\\.)*)":(\S+?)(?:, "((?:[^"\\]|\\.)*)")?\s*$""")
         private val STRING = Regex(""""((?:[^"\\]|\\.)*)"""")

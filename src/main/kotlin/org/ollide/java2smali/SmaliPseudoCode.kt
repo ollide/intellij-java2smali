@@ -9,8 +9,10 @@ import org.ollide.java2smali.SmaliInstructions.Writes
  *
  * In Kotlin, calls are shown as the source writes them, using Kotlin's metadata of the classes: properties instead of
  * getters, extension functions with their receiver, arguments with default values left out, and the like.
+ *
+ * @param resources names Android resource IDs which the compiler inlined, e.g. `android.R.id.content`
  */
-class SmaliPseudoCode(private val method: SmaliMethod, private val kotlin: KotlinClasses? = null) {
+class SmaliPseudoCode(private val method: SmaliMethod, private val kotlin: KotlinClasses? = null, private val resources: AndroidResources? = null) {
 
     private val isKotlin get() = kotlin != null
 
@@ -508,6 +510,8 @@ class SmaliPseudoCode(private val method: SmaliMethod, private val kotlin: Kotli
     /** The value of a constant in decimal. Constants with zeros in their lower bits are likely a float or double. */
     private fun constant(op: String, literal: String): String {
         val value = SmaliMethod.parseNumber(literal) ?: return literal
+        // an ID with entry 0 has the lower 16 bits zero, which const/high16 loads
+        if (op == "const" || op == "const/high16") resources?.name(value)?.let { return it }
         return when (op) {
             "const/high16" -> "${Float.fromBits(value.toInt())}f"
             "const-wide/high16" -> Double.fromBits(value).toString()
@@ -518,6 +522,7 @@ class SmaliPseudoCode(private val method: SmaliMethod, private val kotlin: Kotli
     /** The other meaning of a constant, e.g. the int of a float constant or the float of baksmali's comment. */
     private fun constantComment(op: String, literal: String, comment: String?): String {
         val value = SmaliMethod.parseNumber(literal) ?: return ""
+        if (resources?.name(value) != null) return ""
         val (int, long) = if (isKotlin) "Int" to "Long" else "int" to "long"
         return when {
             op == "const/high16" -> "  // or the $int ${value.toInt()}"

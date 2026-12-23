@@ -43,7 +43,7 @@ class SmaliVirtualFile(
         val sourceText: String,
         val smaliClasses: List<SmaliClass>,
         val apiLevel: Int = ApiLevels.DEFAULT,
-        /** Output directories and libraries of the module, to read Kotlin's metadata of the classes the code uses. */
+        /** Output directories, libraries and SDK of the module, to read Kotlin's metadata of the classes the code uses and the `R` classes. */
         val classpath: List<Path> = emptyList(),
 ) :
         // always the viewer's own file type: the explanations, navigation and structure view need its language,
@@ -68,6 +68,8 @@ class SmaliVirtualFile(
 
     /** Kotlin's description of the classes, read when needed and kept with the file. */
     val kotlinClasses by lazy { KotlinClasses(model, classpath) }
+
+    val androidResources by lazy { AndroidResources(classpath) }
 
     /** Creates one file per class in [directory], as expected by the smali assembler. */
     @Throws(IOException::class)

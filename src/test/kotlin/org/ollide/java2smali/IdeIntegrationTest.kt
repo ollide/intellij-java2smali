@@ -32,6 +32,7 @@ import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassOwner
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiField
+import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiMethod
 import com.intellij.testFramework.PsiTestUtil
 import com.intellij.testFramework.TestActionEvent
@@ -401,6 +402,59 @@ class IdeIntegrationTest : BasePlatformTestCase() {
 
         // the IDE knows the range of the token, e.g. to underline it on Ctrl/Cmd+hover
         assertEquals("count", myFixture.file.findElementAt(text.indexOf("count") + 1)!!.text)
+    }
+
+    fun `test navigation from R fields to their resources`() {
+        myFixture.addFileToProject("res/values/strings.xml", """
+            <resources>
+                <string name="total">Total</string>
+                <style name="Theme.App" />
+                <declare-styleable name="Hello"><attr name="size" format="dimension" /></declare-styleable>
+                <item type="id" name="spare" />
+            </resources>
+        """.trimIndent())
+        myFixture.addFileToProject("res/values-de/strings.xml", "<resources><string name=\"total\">Summe</string></resources>")
+        val layout = "<LinearLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"><TextView android:id=\"@+id/total\" /></LinearLayout>"
+        myFixture.addFileToProject("res/layout/activity_main.xml", layout)
+        myFixture.addFileToProject("res/layout-land/activity_main.xml", "<LinearLayout />")
+        // not in a folder of resources
+        myFixture.addFileToProject("docs/activity_main.xml", "<doc><string name=\"total\" /></doc>")
+        val source = myFixture.configureByText("Foo.java", "package com.example; class Foo {}").virtualFile
+        val smali = """
+            .class Lcom/example/Foo;
+            .method static a()V
+                .registers 1
+                sget v0, Lcom/example/R${'$'}string;->total:I
+                sget v0, Lcom/example/R${'$'}layout;->activity_main:I
+                sget v0, Lcom/example/R${'$'}id;->total:I
+                sget v0, Lcom/example/R${'$'}id;->spare:I
+                sget v0, Lcom/example/R${'$'}style;->Theme_App:I
+                sget-object v0, Lcom/example/R${'$'}styleable;->Hello:[I
+                sget v0, Lcom/example/R${'$'}string;->missing:I
+                return-void
+            .end method
+        """.trimIndent()
+        myFixture.openFileInEditor(SmaliVirtualFile(source, "package com.example; class Foo {}", listOf(SmaliClass("Foo", smali))))
+        val text = myFixture.editor.document.text
+
+        /** Where each target is: its folder and the text of the element, or the file name for a file. */
+        fun targets(line: String): List<String> {
+            val offset = text.indexOf(line) + line.lastIndexOf("->") + 3
+            val targets = SmaliGotoDeclarationHandler().getGotoDeclarationTargets(null, offset, myFixture.editor)?.toList() ?: emptyList()
+            return targets.map { target ->
+                val file = target.containingFile.virtualFile
+                file.parent.name + "/" + if (target is PsiFile) file.name else target.text
+            }.sorted()
+        }
+
+        assertEquals(listOf("values-de/\"total\"", "values/\"total\""), targets("sget v0, Lcom/example/R\$string;->total:I"))
+        assertEquals(listOf("layout-land/activity_main.xml", "layout/activity_main.xml"), targets("sget v0, Lcom/example/R\$layout;->activity_main:I"))
+        assertEquals(listOf("layout/\"@+id/total\""), targets("sget v0, Lcom/example/R\$id;->total:I"))
+        assertEquals(listOf("values/\"spare\""), targets("sget v0, Lcom/example/R\$id;->spare:I"))
+        assertEquals(listOf("values/\"Theme.App\""), targets("sget v0, Lcom/example/R\$style;->Theme_App:I"))
+        assertEquals(listOf("values/\"Hello\""), targets("sget-object v0, Lcom/example/R\$styleable;->Hello:[I"))
+        // neither a resource nor a class of the project
+        assertEquals(emptyList<String>(), targets("sget v0, Lcom/example/R\$string;->missing:I"))
     }
 
     fun `test register occurrences are highlighted`() {

@@ -163,6 +163,12 @@ class SmaliGotoDeclarationHandler : GotoDeclarationHandler {
             val psiFile = PsiManager.getInstance(project).findFile(file) ?: return null
             return arrayOf(SmaliOffsetTarget(psiFile, target))
         }
+        // the field of an R class leads to its resource
+        if (reference is SmaliReference.Field) {
+            val resource = reference.owner?.let { AndroidResources.resource(it, reference.name, reference.type) }
+            val resources = resource?.let { AndroidResourceNavigation.find(project, it) }.orEmpty()
+            if (resources.isNotEmpty()) return resources.toTypedArray()
+        }
         return SmaliNavigation.findInProject(project, reference)?.let { arrayOf(it) }
     }
 

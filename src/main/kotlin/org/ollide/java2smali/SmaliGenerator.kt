@@ -81,7 +81,8 @@ class SmaliGenerator private constructor(
     }
 
     /**
-     * The smali classes and the classpath, which the explanations use to read Kotlin's metadata of library classes.
+     * The smali classes and the classpath, which the explanations use to read Kotlin's metadata of library classes
+     * and the names of Android resource IDs.
      * Returns null if [buildIfOutdated] and the class files are missing or outdated.
      */
     private fun convert(indicator: ProgressIndicator, buildIfOutdated: Boolean): Pair<List<SmaliClass>, List<Path>>? {
@@ -102,7 +103,7 @@ class SmaliGenerator private constructor(
         indicator.checkCanceled()
         // a file of a Kotlin multi-file class shows the part with its code before the facade
         val parts = input.classNames.map { CompiledClassFinder.multifileClassPart(it, sourceFile.name) }
-        return Dex2SmaliHelper.disassemble(dex, input.packageName, apiLevel, first = parts) to input.outputRoots + input.classpath
+        return Dex2SmaliHelper.disassemble(dex, input.packageName, apiLevel, first = parts) to input.outputRoots + input.classpath + input.sdkClasses
     }
 
     private fun collectInput(): ConversionInput {
@@ -114,6 +115,7 @@ class SmaliGenerator private constructor(
                 classNames = CompiledClassFinder.getClassNames(psiFile),
                 outputRoots = CompiledClassFinder.getOutputRoots(module, sourceFile),
                 classpath = CompiledClassFinder.getClasspath(module),
+                sdkClasses = CompiledClassFinder.getSdkClasses(module),
         )
     }
 
@@ -129,6 +131,8 @@ class SmaliGenerator private constructor(
             val classNames: List<String>,
             val outputRoots: List<Path>,
             val classpath: List<Path>,
+            /** Not for D8, which takes the JDK as its library */
+            val sdkClasses: List<Path>,
     )
 
     companion object {

@@ -37,6 +37,9 @@ object CompiledClassFinder {
         }
     }
 
+    /** Returns the classes of the SDK of [module] in jars, e.g. `android.jar`, but not the modules of a JDK. Requires a read action. */
+    fun getSdkClasses(module: Module): List<Path> = OrderEnumerator.orderEntries(module).sdkOnly().classes().toPaths()
+
     /** Returns the output directories and libraries [module] is compiled against. Requires a read action. */
     fun getClasspath(module: Module): List<Path> =
             OrderEnumerator.orderEntries(module).recursively().withoutSdk().classes().toPaths()
