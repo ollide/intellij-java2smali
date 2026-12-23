@@ -5,26 +5,36 @@
   <vendor email="hg.otothel@gmail.com" url="https://github.com/ollide">ollide</vendor>
 
   <description><![CDATA[
-      Simple plugin to easily compile Java & Kotlin files to smali.
+      <p>See the smali code of your Java and Kotlin files next to the source, with an explanation for every instruction, register and type.</p>
+      <ul>
+        <li><b>Line sync:</b> moving the caret highlights the matching code on the other side.</li>
+        <li><b>Explanations:</b> hover over an instruction, register or type to see what it does, in Java or Kotlin terms.</li>
+        <li><b>Navigation:</b> Ctrl/Cmd+click on classes, methods, fields, labels and Android resources, plus a structure view.</li>
+        <li><b>API levels:</b> choose the minimum API level (21 to 37) and compare the code of two levels.</li>
+        <li><b>History:</b> see what each change to the source did to the smali code.</li>
+        <li><b>Export:</b> save one <code>.smali</code> file per class.</li>
+      </ul>
+      <p>To use it, open a Java or Kotlin file and select <b>View | Show Smali</b>, or use the context menu.</p>
+      <p>The code is compiled with D8 and disassembled with baksmali, both are included. Everything runs locally.</p>
+      <p><a href="https://github.com/ollide/intellij-java2smali">Source code</a> | <a href="https://github.com/ollide/intellij-java2smali/issues">Issues</a></p>
       ]]></description>
 
   <change-notes><![CDATA[
-      <b>version 2.1.0</b><br>
-      The smali code is now shown in a read-only editor tab with syntax highlighting instead of being written next to the source file.
-      Use 'Save to directory…' in the editor to save it<br>
-      The smali code is opened next to the source, moving the caret highlights the matching code on the other side<br>
-      Hover over instructions, registers, types and more to see what they mean<br>
-      Ctrl/Cmd+click on classes, methods, fields and labels, highlighting of registers and a structure view<br>
-      'Compile to Smali' is now 'Show Smali' in the View menu and the editor's and project view's context menus.
-      It uses the classes of the last build if the file hasn't changed since, which shows the code without waiting for a build<br>
-      Choose the minimum API level (21 to 37) D8 compiles for<br>
-      Compare the code of two API levels in the diff view<br>
-      A history of the code to step through what each change did<br>
-      Support for Kotlin files with top-level functions, files with several classes and @file:JvmName<br>
-      Replaced dx with D8 to support current Java versions<br>
-      Failures are now shown as notifications, the conversion no longer blocks the IDE<br>
-      New minimum build version: 243 (2024.3)<br>
-      <br>
+      <b>version 3.0.0</b>
+      <ul>
+        <li>The smali code opens in a read-only editor next to the source instead of being written to a file there. To save it, use 'Save Smali to Directory…'</li>
+        <li>Moving the caret highlights the matching code on the other side</li>
+        <li>Hovering over instructions, registers and types explains them in Java or Kotlin terms</li>
+        <li>Ctrl/Cmd+click on classes, methods, fields, labels and Android resources, and a structure view</li>
+        <li>Minimum API level can be chosen (21 to 37), the code of two levels can be compared</li>
+        <li>History of what each change to the source did to the smali code</li>
+        <li>'Compile to Smali' is now 'Show Smali', in the View menu and the context menus</li>
+        <li>No rebuild if the file hasn't changed since the last build</li>
+        <li>Support for Kotlin files with top-level functions, several classes or @file:JvmName</li>
+        <li>D8 replaces dx, which adds support for current Java versions</li>
+        <li>Failures are shown as notifications, the conversion no longer blocks the IDE</li>
+        <li>Requires version 2024.3 or newer of the IDE</li>
+      </ul>
       <b>version 2.0.1</b><br>
       Rewrote plugin to be more resilient across build setups (Gradle, Maven, Android)<br>
       Support for IntelliJ IDEA 2020.1 / Android Studio 3.6.3<br>
@@ -69,6 +79,8 @@
 
   <idea-version since-build="243"/>
   <depends>com.intellij.modules.java</depends>
+  <!-- the XML PSI is in a plugin of its own since 2026.3, before that it's part of the platform -->
+  <depends optional="true" config-file="java2smali-xml.xml">com.intellij.xml</depends>
 
   <actions>
       <action id="generateSmaliCode" class="org.ollide.java2smali.GenerateAction" text="Show Smali"

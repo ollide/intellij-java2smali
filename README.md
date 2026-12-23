@@ -3,27 +3,24 @@ intellij-java2smali
 
 [![Build](https://github.com/ollide/intellij-java2smali/actions/workflows/build.yml/badge.svg?branch=develop)](https://github.com/ollide/intellij-java2smali/actions/workflows/build.yml)
 
-Simple plugin for IntelliJ IDEA &amp; Android Studio to easily compile Java & Kotlin files to smali.
+See the smali code of your Java and Kotlin files next to the source, with an explanation for every instruction, register and type. For IntelliJ IDEA and Android Studio.
 
-Have you ever compiled and packaged a dummy Android application just to grab some Java sources in smali? Stop that! Transforming Java to smali just got easier.
+<img src="img/smali-viewer.png" alt="A Java file and its smali code side by side" width="800">
 
 ## Usage ##
 
-1. create or open a Java or Kotlin source file with your desired functionality
-2. click 'View' and 'Show Smali', or right-click the file in the editor or the project view
-3. if the file has changed since the last build, wait while the IDE compiles it
-4. the smali code of all classes in the file is opened in a read-only editor next to the source, moving the caret highlights the matching code on the other side
-5. hover over instructions, registers or types to see what they mean
-6. Ctrl/Cmd+click on classes, methods, fields or labels to jump to them, open the structure view for an overview
-7. click the API level in the banner (e.g. 'API 24') to see the code D8 creates for another minimum API level
-8. after changing the source, click 'Regenerate'
-9. more in the banner's '⋮' menu or the editor's context menu: compare with another API level, the history of what each change did, save the code, one `.smali` file per class
+1. Open a Java or Kotlin file and select 'View | Show Smali', or right-click the file in the editor or the project view. If the file has changed since the last build, the IDE compiles it first.
+2. Move the caret: the matching code on the other side is highlighted.
+3. Hover over an instruction, register or type to see what it does.
+4. Ctrl/Cmd+click on classes, methods, fields, labels or Android resources to jump to them. The structure view gives an overview.
+5. Click the API level in the banner (e.g. 'API 24') to see the code D8 creates for another minimum API level.
+6. After changing the source, click 'Regenerate'.
 
-<img src="img/plugin_usage2.gif" alt="java2smali usage gif" width="555">
+The banner's '⋮' menu and the editor's context menu have more: compare with another API level, the history of what each change did, show the code in a tab, and save it, one `.smali` file per class.
 
 ## Installation ##
 
-java2smali is available at [JetBrains Plugin Repository](https://plugins.jetbrains.com/plugin/7385) and can therefore be found in your IDE's plugin manager! Alternatively, you can download the plugin from the release section.
+Install java2smali from the IDE's plugin settings or from [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/7385-java2smali). The [releases](https://github.com/ollide/intellij-java2smali/releases) have it as a zip file.
 
 ### Build From Source
 
@@ -49,6 +46,10 @@ and add the following line:
 ```
 #org.ollide.java2smali
 ```
+
+## Privacy ##
+
+The plugin works locally and collects no data, see the [privacy policy](PRIVACY.md).
 
 ## Third-Party Libraries &amp; Credits ##
 
